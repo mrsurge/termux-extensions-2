@@ -831,8 +831,11 @@ deferred shell-execution section is carried from .356, not the entire old plan.
 - [x] Standalone global Terminal Profiles shipped on the development branch:
   single Command, literal environment overrides, global default and picker;
   live accepted through `e3bbf1c9`. No cross-surface sharing implied.
-- [ ] Standalone Terminal project-default reference to an existing profile; verify
-  missing/disabled/no-project fallback and stale-project rejection.
+- [x] Implement standalone Terminal project-default reference to an existing
+  profile; automated coverage for missing/disabled/no-project fallback,
+  sidecar persistence, explicit selection and stale-project rejection.
+- [x] Project-default changes accepted live; user confirmed standalone Terminal
+  recognizes the active Code TE2 project after framework restart.
 - [ ] System-shell selection in File Explorer and editor drawer: implementation
   in first slice; live Linux/Termux acceptance pending.
 - [ ] One Custom-like Play type targeting an idle editor terminal, preserving

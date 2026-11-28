@@ -122,10 +122,43 @@ def _save(proposed: Profiles) -> Profiles:
         return updated
 
 
-def launch_profile(profile_id: str | None) -> Profile | None:
+class ProjectDefault(msgspec.Struct, forbid_unknown_fields=True):
+    project: str | None
+    profile: str | None
+
+
+async def current_project_default() -> ProjectDefault:
+    from app.libs.app_rpc import call_app_rpc
+    from app.libs.pipe_runtime import PipeRuntimeError
+    try:
+        result = await call_app_rpc("code_te2", "sidebar", "terminalDefault.get", {}, timeout=3)
+    except PipeRuntimeError:
+        # Standalone use, an older editor, or no confirmed live project.
+        return ProjectDefault(None, None)
+    return msgspec.convert(result, type=ProjectDefault)
+
+
+async def change_project_default(params: dict[str, object]) -> ProjectDefault:
+    from app.libs.app_rpc import call_app_rpc
+    selected = params.get("profile")
+    if selected is not None:
+        if not isinstance(selected, str):
+            raise ValueError("Invalid profile")
+        launch_profile(selected)  # Explicit refs must still exist and be enabled.
+    result = await call_app_rpc("code_te2", "sidebar", "terminalDefault.set", params, timeout=5)
+    return msgspec.convert(result, type=ProjectDefault)
+
+
+def launch_profile(profile_id: str | None, project_default: str | None = None) -> Profile | None:
     if profile_id == SYSTEM:
         return None
     settings = read_profiles()
+    if profile_id is None and project_default is not None:
+        if project_default == SYSTEM:
+            return None
+        for profile in settings.profiles:
+            if profile.id == project_default and profile.enabled:
+                return profile
     selected = settings.default if profile_id is None else profile_id
     if selected == SYSTEM:
         return None

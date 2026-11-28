@@ -3,6 +3,12 @@ import { installProfilePaneLayout, profileMinibar } from '../../../static/js/pro
 
 interface Profile { id:string; name:string; command:string; env:Record<string,string>; cwd:string; enabled:boolean }
 interface Settings {revision:number; default:string; profiles:Profile[]}
+interface ProjectDefault {project:string|null;profile:string|null}
+function projectDefault(v:unknown):ProjectDefault {
+  if(!record(v)||(v.project!==null&&typeof v.project!=='string')||(v.profile!==null&&typeof v.profile!=='string'))
+    throw new Error('Invalid project default response');
+  return {project:v.project,profile:v.profile};
+}
 type Request = (method:string, params?:Record<string,unknown>)=>Promise<unknown>;
 const system='system';
 function array(v:unknown):v is unknown[]{return Array.isArray(v);}
@@ -36,7 +42,9 @@ export function bindTerminalProfiles(root:HTMLElement, newButton:HTMLButtonEleme
       window.setTimeout(()=>{frame.dispose();d.remove();},0);};
     doc.body.append(d);return frame;
   };
-  function manager(s:Settings){
+  function manager(s:Settings,context:ProjectDefault){
+    let saved=JSON.stringify(s);
+    let projectChoice=context.profile;
     const frame=modal('Terminal profiles','profiles'),d=frame.root;
     d.classList.add('te-profile-manager');
     const layout=doc.createElement('div');layout.className='run-profiles-layout';
@@ -51,7 +59,8 @@ export function bindTerminalProfiles(root:HTMLElement, newButton:HTMLButtonEleme
       <label>Starting directory (optional)<input data-cwd autocapitalize="off" placeholder="Use current launch directory"></label>
       <details data-env><summary>Environment (optional)</summary><div data-rows></div></details>
       <label><span><input type="checkbox" data-enabled> Available for launch</span></label></div>
-      <label><input type="checkbox" data-default> Default for New Terminal</label>
+      <label><input type="checkbox" data-default> Global default for New Terminal</label>
+      <label data-project-label hidden><input type="checkbox" data-project-default> <span></span></label>
       <p data-note role="status"></p>`;
     layout.append(pane,form);frame.body.append(layout);
     const command=form.querySelector('textarea')!;
@@ -68,6 +77,13 @@ export function bindTerminalProfiles(root:HTMLElement, newButton:HTMLButtonEleme
     environment.append(button('Add variable',()=>envRow().focus()));
     const input=(k:string)=>form.querySelector<HTMLInputElement>(`[data-${k}]`)!;
     const name=input('name'),cwd=input('cwd'),enabled=input('enabled'),def=input('default');
+    const projectCheck=input('project-default');
+    const projectLabel=form.querySelector<HTMLLabelElement>('[data-project-label]')!;
+    if(context.project){
+      projectLabel.hidden=false;projectLabel.title=context.project;
+      projectLabel.querySelector('span')!.textContent='Default for project: '+(context.project.split('/').filter(Boolean).pop()||context.project);
+    }
+    projectCheck.onchange=()=>{projectChoice=projectCheck.checked?(editing?.id??system):null;};
     const note=form.querySelector<HTMLElement>('[data-note]')!;
     let editing:Profile|undefined;
     function show(id:string){
@@ -83,6 +99,7 @@ export function bindTerminalProfiles(root:HTMLElement, newButton:HTMLButtonEleme
       cwd.value=editing?.cwd??'';enabled.checked=editing?.enabled??true;def.checked=s.default===id;
       for(const field of [name,command,cwd,enabled])field.disabled=!editing;
       def.disabled=def.checked||!enabled.checked;del.disabled=!editing;
+      projectCheck.checked=projectChoice===id;projectCheck.disabled=!enabled.checked;
       note.textContent=editing?'Changes apply to future shells.':'Uses the existing system shell and login behavior.';
     }
     function update(){
@@ -101,22 +118,34 @@ export function bindTerminalProfiles(root:HTMLElement, newButton:HTMLButtonEleme
       if(!enabled.checked&&s.default===id)s.default=system;
       return true;
     }
-    enabled.onchange=()=>{def.disabled=!enabled.checked;if(!enabled.checked)def.checked=false;};
+    enabled.onchange=()=>{projectCheck.disabled=def.disabled=!enabled.checked;if(!enabled.checked)def.checked=false;};
     const add=button('Add profile',()=>{if(!update())return;const id=Array.from(crypto.getRandomValues(new Uint32Array(4)),v=>v.toString(16).padStart(8,'0')).join('');
       s.profiles.push({id,name:'New profile',command:'',env:{},cwd:'',enabled:true});show(id);command.focus();});
     const del=button('Remove',()=>{if(!editing)return;s.profiles=s.profiles.filter(p=>p.id!==editing?.id);if(s.default===editing.id)s.default=system;show(system);});
     const save=button('Save',()=>form.requestSubmit());
     form.onsubmit=async e=>{e.preventDefault();if(save.disabled||!update())return;
       const invalid=s.profiles.find(p=>!p.name||!p.command.trim());if(invalid){show(invalid.id);note.textContent='Name and command are required.';return;}
-      save.disabled=true;try{await rpc('profiles.save',{...s,format:'command'});if(active===d)remove();}catch(err){note.textContent=String(err);save.disabled=false;}};
+      save.disabled=true;let globalsSaved=false;try{
+        if(saved!==JSON.stringify(s)){
+          const result=parse(await rpc('profiles.save',{...s,format:'command'}));
+          s.revision=result.revision;saved=JSON.stringify(s);globalsSaved=true;
+        }
+        if(context.project&&projectChoice!==context.profile)
+          await rpc('profiles.projectDefault.set',{project:context.project,expected:context.profile,profile:projectChoice});
+        if(active===d)remove();
+      }catch(err){note.textContent=(globalsSaved?'Global profiles saved. ':'')+String(err);save.disabled=false;}};
     tools.append(add,del);frame.footer.append(button('Cancel',remove),save);show(system);
   }
   async function open(kind:'manage'|'pick'|'menu',point?:{x:number;y:number}){
     if(loading||active)return;loading=true;
     try{
-      const s=parse(await rpc('profiles.get',{format:'command'}));
-      if(kind==='manage'){manager(s);return;}
+      const [s,context]=await Promise.all([
+        rpc('profiles.get',{format:'command'}).then(parse),
+        rpc('profiles.projectDefault.get').then(projectDefault),
+      ]);
+      if(kind==='manage'){manager(s,context);return;}
       const options=[{id:system,name:'System default'},...s.profiles.filter(p=>p.enabled)];
+      const effective=context.profile&&options.some(p=>p.id===context.profile)?context.profile:s.default;
       const picker=kind==='pick'?modal('New terminal with profile','profile-picker'):null;
       const menu=picker?.body??doc.createElement('div');
       if(kind==='menu'){
@@ -124,11 +153,11 @@ export function bindTerminalProfiles(root:HTMLElement, newButton:HTMLButtonEleme
         menu.setAttribute('aria-label','New terminal with profile');root.append(menu);
         menu.addEventListener('toggle',()=>{if(active===menu&&!menu.matches(':popover-open'))remove();});
       }
-      for(const opt of options){const b=button(opt.name+(picker && opt.id===s.default?' (default)':''),()=>{
+      for(const opt of options){const b=button(opt.name+(picker && opt.id===effective?' (default)':''),()=>{
         if(active!==(picker?.root??menu))return;remove();void launch(opt.id);});
         if(kind==='menu'){b.className='fe-dd-item';b.setAttribute('role','menuitemradio');
-          b.dataset.checkable='true';b.classList.toggle('fe-menu-item-checked',opt.id===s.default);
-          b.setAttribute('aria-checked',String(opt.id===s.default));}menu.append(b);}
+          b.dataset.checkable='true';b.classList.toggle('fe-menu-item-checked',opt.id===effective);
+          b.setAttribute('aria-checked',String(opt.id===effective));}menu.append(b);}
       if(kind==='menu'){
         menu.showPopover();const r=newButton.getBoundingClientRect(),bounds=menu.getBoundingClientRect();
         menu.style.left=Math.max(0,Math.min(point?.x??r.left,doc.documentElement.clientWidth-bounds.width))+'px';

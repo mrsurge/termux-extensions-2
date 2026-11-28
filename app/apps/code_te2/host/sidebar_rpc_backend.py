@@ -42,6 +42,23 @@ async def dispatch_sidebar_service(value: object) -> JsonObject:
     if body["context"] not in (None, {}):
         raise ValueError("Sidebar fact publication does not accept presentation authority")
     params = dict(_object(body["payload"]))
+    if body["method"] in ("terminalDefault.get", "terminalDefault.set"):
+        if app_id != "terminal":
+            raise ValueError("Only Terminal manages its project default")
+        from ..stores import get_history_store, get_project_sidecar
+        project = get_history_store().get_active_project()
+        sidecar = get_project_sidecar(project)
+        if body["method"] == "terminalDefault.set":
+            if set(params) != {"project", "profile", "expected"} or not sidecar or project != params["project"]:
+                raise ValueError("Active project changed; reopen Profiles")
+            profile, expected = params["profile"], params["expected"]
+            if ((profile is not None and (not isinstance(profile, str) or not 0 < len(profile) <= 80))
+                    or (expected is not None and not isinstance(expected, str))):
+                raise ValueError("Invalid project terminal profile")
+            sidecar.set_terminal_profile_default(profile, expected)
+        elif params:
+            raise ValueError("Unexpected project default parameters")
+        return {"project": project if sidecar else None, "profile": sidecar.terminal_profile_default() if sidecar else None}
     if body["method"] == "cwd.get":
         if params or app_id not in {"terminal", "file_explorer", "als-rs"}:
             raise ValueError("Invalid Sidebar CWD request")

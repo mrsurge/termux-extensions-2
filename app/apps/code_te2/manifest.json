@@ -49,7 +49,7 @@
       "sidebar": {
         "version": 1,
         "callers": ["terminal", "file_explorer", "file_editor", "als-rs"],
-        "methods": ["cwd.get", "window.state.update", "file.open", "file.edit",
+        "methods": ["cwd.get", "terminalDefault.get", "terminalDefault.set", "window.state.update", "file.open", "file.edit",
           "project.lookup", "project.open", "project.create", "agentEdits.publish",
           "agentEdits.clear", "agentEdits.list", "agentEdits.documentState.get",
           "agentEdits.decide", "drafts.list", "draftState.get", "draft.clear"],

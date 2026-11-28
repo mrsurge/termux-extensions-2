@@ -443,6 +443,12 @@ class TerminalLifecycleNamespace(socketio.AsyncNamespace):
     async def _dispatch(self, method: str, params: JsonObject) -> object:
         if method == "shells.get":
             return {"snapshot": await _store.snapshot()}
+        if method == "profiles.projectDefault.get":
+            from .profiles import current_project_default
+            return await current_project_default()
+        if method == "profiles.projectDefault.set":
+            from .profiles import change_project_default
+            return await change_project_default(params)
         if method in ("profiles.get", "profiles.save"):
             from .profiles import command_profiles, read_profiles, save_command_profiles, save_profiles
             if params.get("format") == "command":

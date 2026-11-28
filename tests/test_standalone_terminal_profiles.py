@@ -1,5 +1,6 @@
 from pathlib import Path
 import shlex
+import asyncio
 
 import pytest
 
@@ -40,3 +41,18 @@ def test_command_editor_roundtrip(tmp_path: Path, monkeypatch: pytest.MonkeyPatc
         with pytest.raises(ValueError):
             profiles.save_command_profiles(dict(revision=1, default="p", profiles=[{**item, **changes}]))
     assert profiles.read_profiles() == saved
+
+
+def test_project_default_resolution(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(profiles, "_path", lambda: tmp_path / "profiles.json")
+    items = [dict(id=i, name=i, command="sh", cwd="", enabled=i != "off", env={})
+             for i in ("global", "project", "off")]
+    profiles.save_command_profiles(dict(revision=0, default="global", profiles=items))
+    for project, explicit, expected in (("project", None, "project"), ("off", None, "global"),
+                                        ("deleted", None, "global"), (None, None, "global"),
+                                        ("project", "global", "global")):
+        selected = profiles.launch_profile(explicit, project)
+        assert selected and selected.id == expected
+    assert profiles.launch_profile(None, "system") is None
+    assert profiles.launch_profile("system", "project") is None
+    assert asyncio.run(profiles.current_project_default()) == profiles.ProjectDefault(None, None)

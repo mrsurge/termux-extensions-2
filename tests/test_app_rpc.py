@@ -22,6 +22,28 @@ def envelope(method="window.state.update", payload=None):
                 "url": "/app/file_explorer?tab_id=tab"}}
 
 
+def test_project_terminal_default_uses_active_sidecar_and_rejects_stale_picker(monkeypatch, tmp_path):
+    from app.apps.code_te2 import project_sidecar, stores
+    active = str(tmp_path / "a")
+    monkeypatch.setattr(project_sidecar, "_sidecar_root", lambda: tmp_path)
+    monkeypatch.setattr(stores.get_history_store(), "get_active_project", lambda: active)
+    def call(method, payload, source="terminal"):
+        body = envelope("terminalDefault." + method, payload)
+        body["source"]["appId"] = source
+        return asyncio.run(service.dispatch_sidebar_service(body))
+    update = {"project": active, "expected": None, "profile": "venv"}
+    assert call("set", update)["profile"] == "venv"
+    assert project_sidecar.ProjectSidecar(active).terminal_profile_default() == "venv"
+    with pytest.raises(ValueError, match="changed"):
+        call("set", update)
+    with pytest.raises(ValueError, match="Only Terminal"):
+        call("get", {}, "als-rs")
+    active = str(tmp_path / "b")
+    with pytest.raises(ValueError, match="Active project changed"):
+        call("set", update)
+    assert call("get", {}) == {"project": active, "profile": None}
+
+
 def test_helper_uses_existing_pipe_and_never_retries(monkeypatch):
     call = AsyncMock(return_value={"ok": True})
     monkeypatch.setattr(app_rpc.pipe_runtime, "call_async", call)

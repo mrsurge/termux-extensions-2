@@ -257,6 +257,7 @@ class ProjectSidecar:
                 "enabled_extensions": [],
             },
             # File watcher configuration (project-scoped SSOT).
+            "terminal_profile_default": None,
             "watcher": {
                 "exclusions": {},
                 # "ipc" (VS Code IPC, default) | "watchexec" (poll fallback) | "none" (lazy/manual)
@@ -374,6 +375,20 @@ class ProjectSidecar:
 
     def watcher_config(self) -> JsonDict:
         return _as_dict(self._data.get("watcher"))
+
+    def terminal_profile_default(self) -> str | None:
+        value = self._data.get("terminal_profile_default")
+        return value if isinstance(value, str) else None
+
+    def set_terminal_profile_default(self, value: str | None, expected: str | None) -> None:
+        if self.terminal_profile_default() != expected:
+            raise ValueError("Project terminal default changed; reopen Profiles")
+        self._data["terminal_profile_default"] = value
+        try:
+            self.save()
+        except Exception:
+            self._data["terminal_profile_default"] = expected
+            raise
 
     def save_watcher_exclusions(self, rules: dict[str, bool]) -> None:
         previous = self._data.get("watcher")
