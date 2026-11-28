@@ -19,6 +19,8 @@ from .run_profile_shell_facts import (
     run_profile_shell_id,
 )
 from .runner_profiles import RunProfile
+from .task_terminal_launch import AfterRun, task_shell_argv
+from .terminal_shell import _terminal_subgroups
 
 
 # Runner profile shells are backend-owned runnable profile instances. They are
@@ -125,6 +127,43 @@ async def ensure_runner_profile_shell(
             reused=False,
             command_preview=command_preview,
         )
+
+
+async def ensure_task_terminal(
+    *, project_root: Path, profile: RunProfile, matched_path: Path,
+    custom_shell: str | None, after_run: AfterRun,
+) -> tuple[ShellRecord, bool]:
+    """Launch once per project/profile; never adopt a user's interactive PTY.
+
+    The shell ID identifies this invocation even after exit. Keep FWS metadata
+    and its output log available for the drawer's completion policy.
+    """
+    root = project_root.resolve()
+    label = f"code-editor-terminal:task:{_project_hash(str(root))}:{_hash_text(profile.profile_id)}"
+    # Share serialization with other requests in this worker. FWS remains the
+    # source of live identity, including when the editor worker reconnects.
+    async with _spawn_locks.setdefault(label, asyncio.Lock()):
+        mgr = await _framework_get_manager()()
+        existing = await mgr.find_shell_by_label(label, status="running")
+        if existing is not None and _is_running(existing):
+            return existing, True
+        cwd = _runner_cwd(root, profile)
+        source = matched_path.resolve()
+        _require_inside_project(source, root, what="target")
+        argv = task_shell_argv(profile.exec_command, profile.args, source, custom_shell)
+        record = await mgr.spawn_terminal(
+            SHELLSPEC_DIR / "terminal.yaml", "task", ctx={
+                "CWD": str(cwd),
+                "PYTHON_EXECUTABLE": os.environ.get("CODE_TE2_HOST_PYTHON_EXECUTABLE") or sys.executable,
+                "RUN_PROFILE_LAUNCHER": str(LAUNCHER_ENTRYPOINT),
+                "RUN_PROFILE_COMMAND_B64": _command_payload_b64(
+                    argv=argv, env=_runner_env(profile, cwd=cwd, matched_path=str(source)),
+                ),
+                "PROFILE_ID": profile.profile_id,
+                "AFTER_RUN": after_run,
+            }, label=label, subgroups=[*_terminal_subgroups(str(root)), "task"],
+        )
+        return record, False
 
 
 async def runner_profile_shell_state(

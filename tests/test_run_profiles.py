@@ -1090,6 +1090,29 @@ class RunProfileProcessStateTests(unittest.IsolatedAsyncioTestCase):
             relative_path="src/main.ts",
         )
 
+    async def test_task_pty_concurrent_play_reuses_exact_live_record(self) -> None:
+        manager = AsyncMock()
+        manager.find_shell_by_label.side_effect = [None, SimpleNamespace(status="running", pid=123, id="task1")]
+        manager.spawn_terminal.return_value = SimpleNamespace(id="task1")
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            match = self._match(root)
+            with patch.object(runner_profile_shell_manager, "_framework_get_manager",
+                              return_value=AsyncMock(return_value=manager)):
+                async def play() -> tuple[str, bool]:
+                    record, reused = await runner_profile_shell_manager.ensure_task_terminal(
+                        project_root=root, profile=match.profile, matched_path=match.active_file,
+                        custom_shell="sh", after_run="keepOutput",
+                    )
+                    return record.id, reused
+                self.assertEqual(await asyncio.gather(play(), play()), [("task1", False), ("task1", True)])
+        manager.spawn_terminal.assert_awaited_once()
+        call = manager.spawn_terminal.await_args
+        self.assertEqual(call.args[1], "task")
+        self.assertTrue(call.kwargs["label"].startswith("code-editor-terminal:task:"))
+        self.assertEqual(call.kwargs["ctx"]["AFTER_RUN"], "keepOutput")
+        manager.write_to_pty.assert_not_called()
+
     async def test_launch_registers_exact_shell_and_projects_ticket(self) -> None:
         with tempfile.TemporaryDirectory() as temp_dir:
             match = self._match(Path(temp_dir).resolve())

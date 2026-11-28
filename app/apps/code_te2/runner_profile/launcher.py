@@ -27,8 +27,11 @@ def main() -> int:
 
     # This line is the FWS readiness boundary before the launcher execs the
     # user runner. The actual runner stdout/stderr remain owned by its shell.
-    print("runner-profile-ready", flush=True)
-    print(f"[runner-profile] exec {shlex.join(argv)}", file=sys.stderr, flush=True)
+    if sys.argv[1:] != ["--terminal-task"]:
+        print("runner-profile-ready", flush=True)
+        print(f"[runner-profile] exec {shlex.join(argv)}", file=sys.stderr, flush=True)
+    else:
+        env.pop("TE2_RUN_PROFILE_COMMAND_B64", None)
     try:
         os.execvpe(argv[0], argv, env)
     except Exception as exc:

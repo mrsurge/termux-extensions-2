@@ -6,3 +6,16 @@ shells:
     pty_mode: interactive
     cwd: ${ctx:CWD}
     command: ${ctx:SHELL_CMD}
+
+  task:
+    backend: pty
+    pty_mode: interactive
+    cwd: ${ctx:CWD}
+    command:
+      - ${ctx:PYTHON_EXECUTABLE}
+      - ${ctx:RUN_PROFILE_LAUNCHER}
+      - --terminal-task
+    env:
+      TE2_RUN_PROFILE_COMMAND_B64: ${ctx:RUN_PROFILE_COMMAND_B64}
+      TE2_TASK_AFTER_RUN: ${ctx:AFTER_RUN}
+      TE2_TASK_PROFILE: ${ctx:PROFILE_ID}

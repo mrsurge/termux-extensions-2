@@ -840,8 +840,11 @@ deferred shell-execution section is carried from .356, not the entire old plan.
   in first slice; live Linux/Termux acceptance pending.
 - [x] Isolated task command builder and exit-policy tests: custom shell argv,
   literal %f / %d / %% arguments, exit status, and output-retention decision.
-- [ ] Wire task-owned FWS PTY, project/profile duplicate detection, retained
-  output after exit, and conditional restoration of the invoking client's tab.
+- [x] Backend task PTY launch entry and project/profile repeat-Play arbitration.
+  Adapter test covers concurrent Play; local PTY test covers immediate nonzero
+  exit and projecting the last bytes from a log. Not an end-to-end drawer test.
+- [ ] Connect launch to Play and drawer membership, retain completed task output,
+  and restore the previous tab only for a client still viewing the closing task.
 - [ ] Expose Run in editor terminal, custom shell and After run in the form;
   validate Play, save consent, literal substitutions and multi-client focus end to end.
 - [→] Broader sharing and palette scope moved to the .358 plan.
