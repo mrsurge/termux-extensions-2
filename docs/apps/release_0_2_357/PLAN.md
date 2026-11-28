@@ -360,13 +360,14 @@ terminal profiles, not VS Code extension-contributed terminal profiles.
 2. New File Explorer and editor drawer sessions honor the system shell. Preserve
    tab/project cwd. Bash-specific Explorer tracking is unavailable in other shells.
 3. One new Run Profiles type, **Run in editor terminal**: reuse Custom's applicable
-   configuration, file matching and save consent, but target the invoking client's
-   active editor terminal. Never write into a busy or unverified prompt or replay
-   later. Existing Custom, managed process lifecycle and Page Preview stay intact.
-4. Optional **Use custom shell** on this type only. Match the current project's
-   live editor sessions by shell launch executable and ordered argv, not display
-   name. Foreground an idle match, or launch and await readiness if none exists.
-   A busy match is not permission to interrupt, duplicate, or queue work.
+   configuration, file matching and save consent. Launch a fresh FWS task PTY
+   with its command at startup; never write into an interactive shell. Reveal an
+   already running task of the same project/profile instead of launching twice.
+   Existing Custom, managed process lifecycle and Page Preview stay intact.
+4. Optional **Use custom shell** configures the new process, not live-shell
+   matching. After run: close on success (default), keep output open, or always
+   close. Drain final output before dismissal; retain exit status with output.
+   Restore the previous tab only if the invoking client still views the task.
 5. For the new runner, expand %f (invoking file) and %d (its directory) from the
    Play request, not whatever has focus later. Preserve spaces and shell
    metacharacters as literal argument data; test literal percent and cancellation.

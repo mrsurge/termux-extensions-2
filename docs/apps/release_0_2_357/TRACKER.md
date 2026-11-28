@@ -838,11 +838,12 @@ deferred shell-execution section is carried from .356, not the entire old plan.
   recognizes the active Code TE2 project after framework restart.
 - [ ] System-shell selection in File Explorer and editor drawer: implementation
   in first slice; live Linux/Termux acceptance pending.
-- [ ] One Custom-like Play type targeting an idle editor terminal, preserving
-  consent, focus, existing managed runners and no replay.
-- [ ] Optional custom shell: project-scoped executable + argv match, foreground
-  idle match or create and await readiness; refuse busy matches.
-- [ ] Implement and test literal-path %f / %d substitutions on Play.
+- [x] Isolated task command builder and exit-policy tests: custom shell argv,
+  literal %f / %d / %% arguments, exit status, and output-retention decision.
+- [ ] Wire task-owned FWS PTY, project/profile duplicate detection, retained
+  output after exit, and conditional restoration of the invoking client's tab.
+- [ ] Expose Run in editor terminal, custom shell and After run in the form;
+  validate Play, save consent, literal substitutions and multi-client focus end to end.
 - [→] Broader sharing and palette scope moved to the .358 plan.
 - [ ] Audit existing package/archive/picker/launcher integration; approve the
   install UX and package-validation/atomic-install/registry-refresh contract.
