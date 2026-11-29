@@ -120,8 +120,8 @@ type HostState = SecondaryEditorHostState & { preferences?: unknown; openState?:
 const STYLE = `
 .te2-secondary-editor {
   --secondary-border: #30363d;
-  --secondary-bg: #0d1117;
-  --secondary-header: #161b22;
+  --secondary-bg: var(--te2-workspace-surface, #0b0f1a);
+  --secondary-header: var(--te2-chrome-surface, #111827);
   display: grid;
   grid-template-rows: 38px minmax(0, 1fr);
   width: 100%;
@@ -251,7 +251,7 @@ const STYLE = `
   padding: 4px;
   border: 1px solid #3d444d;
   border-radius: 4px;
-  background: #161b22;
+  background: var(--secondary-header);
   box-shadow: 0 10px 28px rgba(0, 0, 0, .45);
 }
 .te2-secondary-editor-menu[hidden] { display: none; }

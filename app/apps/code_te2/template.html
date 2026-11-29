@@ -57,6 +57,9 @@
 
   :root {
     --fg: var(--foreground, #e5e7eb);
+    --te2-workspace-surface: #0b0f1a;
+    --te2-chrome-surface: #111827;
+    --te2-menu-outline: var(--explorer-card-border, #1f2937);
     --bg: var(--background, #2e323cff);
     --split-rail-size: 3px;
     --editor-overlay-bottom: 14px;
@@ -90,13 +93,18 @@
     --chrome-base-font: calc(14px * var(--chrome-font-scale));
   }
 
+  :root:is(.vs,.hc-light,.hc-black) {
+    --te2-workspace-surface: var(--vscode-editor-background, Canvas);
+    --te2-chrome-surface: var(--vscode-menu-background, Canvas);
+    --te2-menu-outline: var(--vscode-contrastBorder, var(--vscode-menu-border, GrayText));
+  }
   .fe-root {
     display: flex;
     flex-direction: column;
     height: 100%;
     min-height: 100%;
     min-width: 0;
-    background:var(--bg);
+    background:var(--te2-workspace-surface);
     color:var(--fg);
   }
 
@@ -722,7 +730,7 @@
     display: none;
   }
 
-  .fe-toolbar { display: flex; flex-wrap: nowrap; gap: 6px; align-items: center; padding: 8px 10px; border-bottom: 1px solid var(--border, #333); background: var(--card, #0b0f1a); min-width: 0; overflow: visible; position: relative; z-index: 60; }
+  .fe-toolbar { display: flex; flex-wrap: nowrap; gap: 6px; align-items: center; padding: 8px 10px; border-bottom: 1px solid var(--border, #333); background: var(--te2-chrome-surface); min-width: 0; overflow: visible; position: relative; z-index: 60; }
   #fe-drawer-open,
   .fe-toolbar > .fe-menu { flex: 0 0 auto; }
   #fe-drawer-open {
@@ -774,7 +782,7 @@
     max-height: min(420px, calc(100vh - 16px));
     overflow: auto;
     padding: 4px;
-    background: var(--explorer-card-bg, #161b22);
+    background: var(--te2-chrome-surface, #111827);
     border: 1px solid var(--explorer-card-border, #30363d);
     border-radius: 4px;
     box-shadow: 0 8px 24px rgba(0, 0, 0, 0.5);
@@ -834,10 +842,10 @@
   .fe-menu-btn { background: transparent; border: none; color: var(--foreground, #e5e7eb); cursor: pointer; padding: 6px 8px; border-radius: 6px; font-size: var(--chrome-base-font); }
   .fe-menu-btn--icon { width: 30px; height: 30px; display: inline-flex; align-items: center; justify-content: center; padding: 0; }
   .fe-menu-btn:hover { background: rgba(255,255,255,0.05); }
-  .fe-dropdown { position: absolute; top: calc(100% + 4px); left: 0; min-width: 180px; background: var(--card, #0b0f1a); border: 1px solid var(--border, #333); border-radius: 8px; box-shadow: 0 8px 24px rgba(0,0,0,0.4); display: none; z-index: 400 !important; }
+  .fe-dropdown { position: absolute; top: calc(100% + 4px); left: 0; min-width: 180px; background: var(--te2-chrome-surface); border: 1px solid var(--te2-menu-outline); border-radius: 8px; box-shadow: 0 8px 24px rgba(0,0,0,0.4); display: none; z-index: 400 !important; }
   .fe-dropdown.show { display: block; }
   /* Dropdowns inside modals need to stack above modal content. */
-  .fe-dropdown--modal { z-index: 500; }
+  .fe-dropdown--modal { z-index: 500; background: var(--card, #0b0f1a); border-color: var(--border, #333); }
   #menu-branch-dd { left: auto; right: -45px; max-height: calc(80vh - 60px); overflow-y: auto; }
   #menu-branch-btn { overflow: hidden; white-space: nowrap; }
   .fe-visually-hidden { position: absolute !important; width: 1px !important; height: 1px !important; padding: 0 !important; margin: -1px !important; overflow: hidden !important; clip: rect(0, 0, 0, 0) !important; white-space: nowrap !important; border: 0 !important; }
@@ -957,7 +965,7 @@
     border: 1px solid rgba(59, 130, 246, 0.4);
   }
 
-.fe-drawer-head { display: flex; align-items: center; gap: 10px; padding: 10px 12px; border-bottom: 1px solid var(--border #333); background: var(--card, #0b0f1a); box-shadow: none; }
+.fe-drawer-head { display: flex; align-items: center; gap: 10px; padding: 10px 12px; border-bottom: 1px solid var(--te2-menu-outline); background: var(--te2-chrome-surface); box-shadow: none; }
   #fe-branch-label {
     flex: 1 1 auto;
     min-width: 0;
@@ -1182,7 +1190,7 @@
     right: 0;
     max-width: 100vw;
     height: 340px;
-    background: var(--card, #0b0f1a);
+    background: var(--te2-workspace-surface);
     border-top: 2px solid var(--border, #333);
     transform: translateY(100%);
     transition: transform 0.3s ease, height 0.3s ease;
@@ -1207,7 +1215,7 @@
     display: flex;
     align-items: stretch;
     gap: 0;
-    background: var(--bg, #0b0f1a);
+    background: var(--te2-chrome-surface);
     border-bottom: 1px solid var(--border, #333);
     flex-shrink: 0;
   }
@@ -1255,7 +1263,7 @@
     flex: 1;
     min-height: 0;
     overflow: hidden;
-    background: var(--bg, #0b0f1a);
+    background: var(--te2-workspace-surface);
     z-index: 0;
   }
   #console-container .vc-mask { display: none !important; }
@@ -1266,14 +1274,14 @@
     min-width: 0;
     min-height: 0;
     overflow: hidden;
-    background: var(--bg, #0b0f1a);
+    background: var(--te2-workspace-surface);
   }
   .te2-mobile-secondary-editor-frame {
     display: block;
     width: 100%;
     height: 100%;
     border: 0;
-    background: var(--bg, #0b0f1a);
+    background: var(--te2-workspace-surface, #0b0f1a);
   }
   .te2-secondary-editor-host > #second-editor-container { height: 100%; }
   .te2-secondary-editor-host > .te2-secondary-pane-restore { display: grid; margin: 4px auto; width: 32px; height: 32px; }
@@ -1310,7 +1318,7 @@
     align-items: center;
     gap: 8px;
     padding: 3px 8px;
-    background: var(--bg, #0b0f1a);
+    background: var(--te2-chrome-surface);
     border-bottom: 1px solid var(--border, #333);
     flex-shrink: 0;
     font-size: 12px;
@@ -1351,7 +1359,7 @@
     align-items: center;
     gap: 8px;
     padding: 4px 8px;
-    background: var(--bg, #0b0f1a);
+    background: var(--te2-chrome-surface);
     border-bottom: 1px solid var(--border, #333);
     flex-shrink: 0;
     font-size: 12px;
@@ -1429,7 +1437,7 @@
     flex: 1;
     min-height: 0;
     overflow: hidden;
-    background: var(--bg, #0b0f1a);
+    background: var(--te2-workspace-surface, #0b0f1a);
     color: var(--fg, #e6edf3);
     font-family: var(--font-mono, 'JetBrains Mono Nerd', monospace);
     font-size: 12px;
@@ -1440,7 +1448,7 @@
     gap: 10px;
     min-height: 30px;
     padding: 4px 8px;
-    background: var(--bg, #0b0f1a);
+    background: var(--te2-chrome-surface);
     border-bottom: 1px solid var(--border, #333);
     color: var(--fg, #e6edf3);
     font-size: 12px;
@@ -1679,7 +1687,7 @@
     align-items: center;
     gap: 4px;
     padding: 0 6px;
-    background: #14324a;
+    background: var(--te2-chrome-surface);
     color: #dbeafe;
     border-top: 1px solid rgba(125, 211, 252, 0.24);
     font-size: 11px;
@@ -1881,7 +1889,7 @@
     gap: 8px;
     padding: 6px 12px;
     border-bottom: 1px solid var(--border, #333);
-    background: var(--bg, #0b0f1a);
+    background: var(--te2-chrome-surface);
     cursor: ns-resize;
     user-select: none;
   }
@@ -1914,7 +1922,7 @@
     top: calc(100% + 4px);
     left: 0;
     right: 0;
-    background: var(--card, #0b0f1a);
+    background: var(--te2-chrome-surface);
     border: 1px solid var(--border, #333);
     border-radius: 6px;
     box-shadow: 0 8px 20px rgba(0,0,0,0.45);
@@ -2078,7 +2086,7 @@
     z-index: 200;
     display: flex;
     flex-direction: column;
-    background: rgba(7, 11, 19, 0.98);
+    background: var(--te2-workspace-surface);
     backdrop-filter: blur(12px);
     color: var(--foreground, #e5e7eb);
     border-left: 1px solid var(--border);
@@ -2105,7 +2113,7 @@
     gap: 10px;
     padding: 10px 12px;
     border-bottom: 1px solid var(--border #333);
-    background: var(--card, #0b0f1a);
+    background: var(--te2-chrome-surface);
     box-shadow: none;
   }
 
@@ -2354,7 +2362,7 @@
     border: 0;
     outline: 0;
     box-shadow: none;
-    background: var(--card, #0b0f1a);
+    background: var(--te2-workspace-surface);
     opacity: 0;
     pointer-events: none;
     transition: opacity 0.18s ease;
@@ -2635,6 +2643,7 @@
       <div class="fe-dropdown" id="menu-edit-dd">
         <div class="fe-dd-item" id="mi-undo"><span>Undo</span><span class="fe-kbd">Ctrl/Cmd+Z</span></div>
         <div class="fe-dd-item" id="mi-redo"><span>Redo</span><span class="fe-kbd">Ctrl/Cmd+Y</span></div>
+        <div class="fe-dd-separator" role="separator"></div>
         <div class="fe-dd-item" id="mi-cut"><span>Cut</span><span class="fe-kbd">Ctrl/Cmd+X</span></div>
         <div class="fe-dd-item" id="mi-copy"><span>Copy</span><span class="fe-kbd">Ctrl/Cmd+C</span></div>
         <div class="fe-dd-item" id="mi-paste"><span>Paste</span><span class="fe-kbd">Ctrl/Cmd+V</span></div>
@@ -2683,6 +2692,7 @@
         <div class="fe-dd-item" id="mi-toggle-color-picker" data-checkable="true" role="menuitemcheckbox" aria-checked="false" tabindex="0"><span>CSS Color Picker</span></div>
         <div class="fe-dd-item" id="mi-toggle-readonly" data-checkable="true" role="menuitemcheckbox" aria-checked="false" tabindex="0"><span>Read Only Mode</span></div>
         <div class="fe-dd-item" id="mi-track-agent-sidebar-edits" data-checkable="true" role="menuitemcheckbox" aria-checked="false" tabindex="0"><span>Auto-Jump to Sidebar Agent Edits</span></div>
+        <div class="fe-dd-separator" role="separator"></div>
         <div class="fe-dd-item" id="mi-toggle-terminal"><span>Toggle Terminal</span><span class="fe-kbd">Ctrl/Cmd+`</span></div>
         <div class="fe-dd-item" id="mi-toggle-console"><span>Toggle Console</span></div>
         <div class="fe-dd-item" id="mi-find"><span>Find/Replace</span><span class="fe-kbd">Ctrl/Cmd+F</span></div>

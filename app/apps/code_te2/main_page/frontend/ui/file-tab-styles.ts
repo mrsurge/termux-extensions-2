@@ -5,7 +5,7 @@ export const FILE_TAB_STYLES = `
     min-width: 0;
     overflow-x: auto;
     overflow-y: hidden;
-    background: var(--card, #0b0f1a);
+    background: var(--te2-workspace-surface, #0b0f1a);
     border-bottom: 1px solid var(--border, #333);
     scrollbar-width: none;
     -ms-overflow-style: none;
@@ -134,7 +134,7 @@ export const FILE_TAB_STYLES = `
     padding: 4px;
     border: 1px solid var(--explorer-card-border, #30363d);
     border-radius: 4px;
-    background: var(--explorer-card-bg, #161b22);
+    background: var(--te2-chrome-surface, #111827);
     box-shadow: 0 8px 24px rgba(0, 0, 0, 0.5);
   }
   .fe-file-tab-context-menu button {

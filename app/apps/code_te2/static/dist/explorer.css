@@ -29,7 +29,7 @@
   ); /* Position off-screen by its own width */
   width: var(--drawer-width);
   bottom: 0;
-  background: var(--explorer-bg);
+  background: var(--te2-workspace-surface, #0b0f1a);
   backdrop-filter: none;
   transform: translateX(0); /* Initial transform */
   transition: transform 0.3s ease;
@@ -66,8 +66,8 @@
   gap: 10px;
   padding: 10px 12px;
   border: 0;
-  background: var(--card, #0b0f1a);
-  border-bottom: 1px solid var(--borde #333);
+  background: var(--te2-chrome-surface, #111827);
+  border-bottom: 1px solid var(--te2-menu-outline, #1f2937);
   box-shadow: 0 10px 18px rgba(0, 0, 0, 0.45);
   position: sticky;
   top: 0;
@@ -130,7 +130,7 @@
   flex-direction: column;
   overflow-x: visible;
   overflow-y: hidden;
-  background: var(--explorer-bg);
+  background: var(--te2-workspace-surface, #0b0f1a);
 }
 
 /* File tree */
@@ -411,7 +411,7 @@
   box-sizing: border-box;
   display: none;
   padding: 8px 10px 10px;
-  background: var(--explorer-bg);
+  background: var(--te2-workspace-surface, #0b0f1a);
 }
 
 .fe-search-content-widget.search-view {
@@ -562,8 +562,8 @@
 .fe-card-menu {
   position: absolute;
   min-width: 180px;
-  background: var(--explorer-card-bg);
-  border: 1px solid var(--explorer-card-border);
+  background: var(--te2-chrome-surface, #111827);
+  border: 1px solid var(--te2-menu-outline, #1f2937);
   border-radius: 8px;
   box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
   display: none;
@@ -587,9 +587,9 @@
   color: #f87171;
 }
 
-.fe-card-menu .fe-dd-divider {
+:is(.fe-card-menu,.fe-dropdown) :is(.fe-dd-divider,.fe-dd-separator) {
   height: 1px;
-  background: var(--explorer-card-border);
+  background: var(--te2-menu-outline, #1f2937);
   margin: 4px 0;
 }
 
@@ -753,7 +753,7 @@
 .fe-git-footer {
   padding: 10px 12px;
   border-top: 1px solid var(--border);
-  background: var(--explorer-bg);
+  background: var(--te2-chrome-surface, #111827);
   display: flex;
   flex-direction: column;
   gap: 8px;
@@ -893,7 +893,7 @@
   left: 0;
   right: 0;
   bottom: 0;
-  background: var(--bg);
+  background: var(--te2-workspace-surface, #0b0f1a);
   z-index: 10;
   display: none;
   flex-direction: column;
@@ -907,7 +907,7 @@
   display: none;
   flex-direction: column;
   overflow: hidden;
-  background: var(--explorer-bg);
+  background: var(--te2-workspace-surface, #0b0f1a);
   color: var(--fg);
 }
 
@@ -952,7 +952,7 @@
   min-height: 44px;
   padding: 8px 10px;
   border-bottom: 1px solid var(--border);
-  background: var(--card, #0b0f1a);
+  background: var(--te2-chrome-surface, #111827);
 }
 
 .fe-marketplace-heading {
@@ -1117,7 +1117,7 @@
   display: flex;
   flex-direction: column;
   overflow: hidden;
-  background: var(--explorer-bg);
+  background: var(--te2-workspace-surface, #0b0f1a);
   transform: translateX(100%);
   transition: transform 180ms ease;
   pointer-events: none;
@@ -1237,6 +1237,7 @@
 }
 
 .fe-search-header {
+  background: var(--te2-chrome-surface, #111827);
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -1324,7 +1325,7 @@
   gap: 8px;
   padding: 12px;
   border-bottom: 1px solid var(--border);
-  background: var(--explorer-bg);
+  background: var(--te2-chrome-surface, #111827);
   position: relative;
 }
 
@@ -1925,7 +1926,7 @@
   align-items: center;
   padding: 8px 12px;
   border-bottom: 1px solid var(--border);
-  background: var(--explorer-bg);
+  background: var(--te2-chrome-surface, #111827);
   gap: 8px;
   flex-wrap: wrap;
 }
