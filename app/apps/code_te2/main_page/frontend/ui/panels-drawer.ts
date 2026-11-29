@@ -43,7 +43,7 @@ export function initPanelsAndDrawer(deps: Dependencies) {
     close: () => terminal.close(),
   });
 
-  deps.initDrawerAndShortcuts({
+  const restoreTab = deps.initDrawerAndShortcuts({
     bindMenuToggle: deps.bindMenuToggle,
     requireEl: deps.requireEl,
     consoleDrawer,
@@ -64,5 +64,5 @@ export function initPanelsAndDrawer(deps: Dependencies) {
     openPickedFile: () => deps.openPickedFile(),
   });
 
-  return { terminal, consoleDrawer, extensionActivityPanel, codeInspectorPanel };
+  return { terminal, consoleDrawer, extensionActivityPanel, codeInspectorPanel, restoreTab };
 }

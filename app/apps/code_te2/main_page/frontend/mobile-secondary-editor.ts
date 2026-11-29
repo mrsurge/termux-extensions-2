@@ -71,6 +71,7 @@ type SecondaryCommand = SecondaryOpenCommand | SecondaryInputCommand
   | { type: 'history'; projectPath: string; ticket: string; requestId: string };
 
 export interface MobileSecondaryEditorController {
+  restoreCollapsed(value: boolean): void;
   readonly supported: boolean;
   nativePresentation(mode: 'docked' | 'collapsed' | 'closed' | 'detached', reveal?: boolean): void;
   collapseDrawer(): void;
@@ -267,7 +268,6 @@ export function createMobileSecondaryEditorController(
     const wasSelected = options.tab?.classList.contains('active') === true;
     populated = hasContent;
     if (!populated) {
-      desktopCollapsed = false;
       dismissed = false;
       selectFallbackTab();
       hide();
@@ -577,6 +577,10 @@ export function createMobileSecondaryEditorController(
 
   return {
     supported,
+    restoreCollapsed(value) {
+      if (!options.electronMode) desktopCollapsed = value;
+      updateVisibility();
+    },
     collapseDrawer: closeDrawer,
     nativePresentation(mode, reveal = false) {
       if (!options.electronMode) return;

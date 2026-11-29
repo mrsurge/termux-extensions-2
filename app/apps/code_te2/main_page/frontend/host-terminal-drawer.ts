@@ -42,6 +42,9 @@ interface TerminalDrawerOptions {
 }
 
 interface TerminalDrawerController {
+  restore: (id: string) => Promise<void>;
+  setFullscreen: (value: boolean) => void;
+  currentShell: () => string | null;
   open: (requestedShellId?: string) => Promise<void>;
   openDrawer: () => void;
   activateTerminal: () => Promise<void>;
@@ -253,6 +256,7 @@ export function createTerminalDrawer(options: TerminalDrawerOptions = {}): Termi
   let drawerWebgl: {dispose(): void} | null = null;
   let ws: TerminalSocket | null = null;
   let shellId: string | null = null;
+  let restoringShell = false;
   let fitAddon: XtermFitAddon | null = null;
   let isOpen = false;
   let isFullscreen = false;
@@ -1241,7 +1245,7 @@ export function createTerminalDrawer(options: TerminalDrawerOptions = {}): Termi
       pendingOutput = [];
       pendingOutputBytes = 0;
       appliedOutputOffset = 0;
-      emitTerminalRegister('auto');
+      if (!restoringShell) emitTerminalRegister('auto');
     });
 
     socket.on('terminal:error', (msg) => {
@@ -1389,6 +1393,7 @@ export function createTerminalDrawer(options: TerminalDrawerOptions = {}): Termi
 
   /** Open the drawer with the terminal explicitly selected. */
   async function open(requestedShellId?: string): Promise<void> {
+    restoringShell = false;
     if (requestedShellId) {
       if (shellId !== requestedShellId) previousShellId = shellId;
       desiredShellId = requestedShellId;
@@ -1642,6 +1647,15 @@ export function createTerminalDrawer(options: TerminalDrawerOptions = {}): Termi
 
   return {
     open,
+    setFullscreen,
+    currentShell: () => shellId && shellId !== 'auto' ? shellId : null,
+    async restore(id) {
+      if (!id || id === 'auto') return;
+      restoringShell = true;
+      desiredShellId = shellId = id;
+      shellHistoryPrimed = false;
+      await activateTerminal();
+    },
     openDrawer,
     activateTerminal,
     close,

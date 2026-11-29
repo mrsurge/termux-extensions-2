@@ -22,6 +22,7 @@ interface Dependencies {  bindMenuToggle: (el: HTMLElement, handler: () => void)
 }
 
 export function initDrawerAndShortcuts(deps: Dependencies) {
+  let restoreTab: (name: string) => boolean = () => false;
   {
     const tabBar = document.querySelector<HTMLElement>('.drawer-tab-bar');
     const terminalHeader = document.querySelector<HTMLElement>('.terminal-header');
@@ -45,7 +46,7 @@ export function initDrawerAndShortcuts(deps: Dependencies) {
       statusToggle?.setAttribute('aria-expanded', open ? 'true' : 'false');
       statusToggle?.classList.toggle('active', open);
     };
-    const activateTab = (tab: HTMLElement, openDrawer: boolean) => {
+    const activateTab = (tab: HTMLElement, openDrawer: boolean, passive = false) => {
       if (!isAvailableTab(tab)) return;
       const target = tab.dataset.tab;
       tabBar?.querySelectorAll<HTMLElement>('.drawer-tab').forEach(t => t.classList.toggle('active', t === tab));
@@ -64,7 +65,7 @@ export function initDrawerAndShortcuts(deps: Dependencies) {
       if (target === 'terminal') {
         if (terminalHeader) terminalHeader.style.display = '';
         if (terminalContainer) terminalContainer.style.display = '';
-        void deps.activateTerminal();
+        if (!passive) void deps.activateTerminal();
       } else if (target === 'console') {
         if (openDrawer) deps.openDrawer();
         deps.consoleDrawer.show();
@@ -80,6 +81,13 @@ export function initDrawerAndShortcuts(deps: Dependencies) {
       }
     };
 
+    restoreTab = name => {
+      const tab = Array.from(tabBar?.querySelectorAll<HTMLElement>('.drawer-tab') ?? [])
+        .find(item => item.dataset.tab === name);
+      if (!tab || !isAvailableTab(tab)) return false;
+      activateTab(tab, false, true);
+      return true;
+    };
     if (tabBar) {
       tabBar.addEventListener('click', (e) => {
         const tab = (e.target instanceof Element)
@@ -151,4 +159,5 @@ export function initDrawerAndShortcuts(deps: Dependencies) {
       else if (currentScale > 0.75) deps.setFontScale('small');
     }
   });
+  return restoreTab;
 }

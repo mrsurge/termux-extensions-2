@@ -83,6 +83,8 @@ test('host boot start returns completion and propagates errors instead of detach
     let hydration = 0;
     const context = vm.createContext({
       module: { exports: {} }, exports: {}, runBootSequence: () => pending,
+      window: { fetch: () => assert.fail('The isolated startup test must not use the network') },
+      createLanguageBootstrapRequest: fetch => fetch,
       runPostBootSidebarHydration: () => { hydration++; },
     });
     vm.runInContext(built.outputFiles[0].text, context);
@@ -181,28 +183,34 @@ for (const scenario of ['prepare-first', 'ready-first', 'legacy', 'prepare-error
 
 test('preparation is local-only and separate host execution does not reapply dimensions', async () => {
   const output = await build({ entryPoints: [new URL('../main_page/frontend/boot/prepare-page.ts', import.meta.url).pathname], bundle: true, format: 'cjs', write: false, metafile: true });
-  assert.equal(Object.keys(output.metafile.inputs).length, 6);
   for (const input of Object.keys(output.metafile.inputs)) {
-    assert.match(input, /(?:prepare-page|layout-manager|host-resize-manager|drawer-sizing|mobile-user-agent|value-types)\.ts$/);
+    assert.match(input, /(?:uuid\.js|(?:prepare-page|layout-presentation|client-identity|uuid|native-client-bridge|layout-manager|host-resize-manager|drawer-sizing|portrait-drawer-split|editor-special-key-bridge|mobile-user-agent|value-types)\.ts)$/);
   }
   const window = new Window();
-  window.document.body.innerHTML = '<main><div class="fe-root"></div></main>';
+  window.document.body.innerHTML = '<main><div class="fe-root"><aside id="agent-drawer"></aside></div></main>';
+  window.sessionStorage.setItem('te2.codeTe2.windowId.v1', 'window_12345678901234567890');
+  let identityReads = 0;
+  window.te2Electron = { readClientIdentity: async () => { identityReads++; return {clientInstanceId:'client_123456789012'}; } };
   window.matchMedia = () => ({ matches: true });
   let reads = 0;
   const contextValues = {
     window, document: window.document, HTMLElement: window.HTMLElement,
-    getComputedStyle: window.getComputedStyle.bind(window), setTimeout,
-    localStorage: { getItem: () => { reads++; return '{}'; } },
+    getComputedStyle: window.getComputedStyle.bind(window), setTimeout, URLSearchParams, crypto: globalThis.crypto,
+    localStorage: { getItem: key => { reads++; return key === 'code-te2:layout:v1:client_123456789012:desktop'
+      ? '{"explorer":false,"sidebar":true}' : '{}'; } },
   };
   const prepare = () => {
     const context = vm.createContext({ ...contextValues, module: { exports: {} }, exports: {} });
     vm.runInContext(output.outputFiles[0].text, context);
-    context.module.exports.default(window.document.querySelector('main'));
+    return context.module.exports.default(window.document.querySelector('main'));
   };
-  prepare();
+  await prepare();
+  assert.ok(window.document.querySelector('.fe-root').classList.contains('explorer-collapsed'));
+  assert.ok(window.document.querySelector('#agent-drawer').classList.contains('open'));
   assert.ok(reads > 0);
   const initialReads = reads;
-  prepare(); // Independent bundle/module instance, as in host.js.
+  await prepare(); // Independent bundle/module instance, as in host.js.
+  assert.equal(identityReads, 1);
   assert.equal(reads, initialReads);
   assert.equal(window.document.querySelector('.fe-root').dataset.te2LayoutPrepared, '1');
   const inventory = JSON.parse(await readFile(new URL('../../../android_editor_assets_bundle.json', import.meta.url), 'utf8'));

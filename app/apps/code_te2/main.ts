@@ -64,6 +64,7 @@ import { createHostChromeRuntime } from './main_page/frontend/host-chrome-runtim
 import { createHostStateRuntime } from './main_page/frontend/host-state-runtime.ts';
 import { createHostEditorEventsRuntime } from './main_page/frontend/host-editor-events-runtime.ts';
 import { createHostSidebarRuntime } from './main_page/frontend/host-sidebar-runtime.ts';
+import { installLayoutPresentation } from './main_page/frontend/layout-presentation.ts';
 import { captureHostElements } from './main_page/frontend/host-elements.ts';
 import { createHostUiPrefsRuntime } from './main_page/frontend/host-ui-prefs-runtime.ts';
 import { createHostBootRuntime } from './main_page/frontend/host-boot-runtime.ts';
@@ -216,13 +217,13 @@ function asUnknownRecord(value: unknown): UnknownRecord {
 export default async function initFileEditor(rootEl: HTMLElement, api: HostApi, host: HostBridge) {
   // Establish geometry before the first async identity/native bridge wait.
   // The shell keeps this measurable DOM inert behind its startup overlay.
-  preparePage(rootEl);
+  const identityReady = preparePage(rootEl);
   const appContext = createAppContext({ rootEl, api, host });
   window.__feAppContext = appContext;
   window.host = host;
   window.api = api;
   const clientRole = codeTe2ClientRoleFromLocation();
-  const clientIdentity = await resolveCodeTe2ClientIdentity({ role: clientRole });
+  const clientIdentity = await identityReady;
   configureCodeTe2SocketIdentity({ ...clientIdentity, clientRole });
   if (clientRole === 'secondary') {
     await bootSecondaryEditorRuntime(rootEl, host);
@@ -1655,6 +1656,7 @@ export default async function initFileEditor(rootEl: HTMLElement, api: HostApi, 
   const {
     terminal,
     consoleDrawer,
+    restoreTab,
   } = initPanelsAndDrawer({
     createTerminalDrawer,
     createConsoleDrawer,
@@ -1777,4 +1779,12 @@ export default async function initFileEditor(rootEl: HTMLElement, api: HostApi, 
     sidebarShortcuts,
     ensureEditorFrameReady: () => ensureEditorFrameReady(),
   }).start();
+  installLayoutPresentation({
+    root, sidebar: sidebarDrawerEl, clientId, selectTab: restoreTab,
+    setSidebar: open => open ? hostSidebarRuntime.openDrawer() : hostSidebarRuntime.closeDrawer(),
+    setPanel: open => open ? terminal.openDrawer() : terminal.close(),
+    maximize: terminal.setFullscreen, collapseSecondary: mobileSecondEditor.restoreCollapsed,
+    shell: terminal.currentShell, project: () => cachedProjectRoot,
+    reconnect: id => { void terminal.restore(id).catch((error: unknown) => console.warn('Terminal restore failed', error)); },
+  });
 }
