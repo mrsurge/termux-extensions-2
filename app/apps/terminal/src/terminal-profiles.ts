@@ -1,5 +1,5 @@
 import { createModalFrame } from '../../code_te2/main_page/frontend/ui/modal-kit/modal-frame';
-import { installProfilePaneLayout, profileMinibar } from '../../../static/js/profile-pane-layout';
+import { installProfilePaneLayout, profileMinibar, profileSection } from '../../../static/js/profile-pane-layout';
 
 interface Profile { id:string; name:string; command:string; env:Record<string,string>; cwd:string; enabled:boolean }
 interface Settings {revision:number; default:string; profiles:Profile[]}
@@ -57,15 +57,16 @@ export function bindTerminalProfiles(root:HTMLElement, newButton:HTMLButtonEleme
       <label>Name<input data-name maxlength="120"></label>
       <label>Command<textarea data-command autocapitalize="off" rows="1" placeholder="bash --rcfile .venv/bin/activate -i"></textarea></label>
       <label>Starting directory (optional)<input data-cwd autocapitalize="off" placeholder="Use current launch directory"></label>
-      <details data-env><summary>Environment (optional)</summary><div data-rows></div></details>
+      <div data-env-slot></div>
       <label><span><input type="checkbox" data-enabled> Available for launch</span></label></div>
       <label><input type="checkbox" data-default> Global default for New Terminal</label>
       <label data-project-label hidden><input type="checkbox" data-project-default> <span></span></label>
       <p data-note role="status"></p>`;
     layout.append(pane,form);frame.body.append(layout);
     const command=form.querySelector('textarea')!;
-    const environment=form.querySelector<HTMLDetailsElement>('[data-env]')!;
-    const rows=form.querySelector<HTMLElement>('[data-rows]')!;
+    const environment=profileSection(doc,'Environment (optional)');
+    form.querySelector('[data-env-slot]')!.replaceWith(environment);
+    const rows=doc.createElement('div');environment.append(rows);
     function envRow(key='',value=''){
       const row=doc.createElement('div');row.className='ta-env-row';
       const k=doc.createElement('input'),v=doc.createElement('input');

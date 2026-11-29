@@ -1,3 +1,4 @@
+import { profileSection } from '../../../../../static/js/profile-pane-layout.ts';
 import { isUnknownArray } from '../../../src/rpc/value-types.ts';
 import {
   createJsonTextmateField,
@@ -571,28 +572,41 @@ function createFieldControl(
   return { element: input };
 }
 
+export interface FormDisclosure {
+  label: string;
+  keys: readonly string[];
+  configured: (key: string, value: unknown) => boolean;
+}
+
 export function createDeclarativeForm(
   container: HTMLElement,
   contract: DeclarativeFormContract,
   initialValues: Record<string, unknown>,
-  options: { onChange?: (values: Record<string, unknown>) => void; disableAutoCapitalize?: boolean } = {},
+  options: { onChange?: (values: Record<string, unknown>) => void; disableAutoCapitalize?: boolean;
+    disclosures?: readonly FormDisclosure[] } = {},
 ): DeclarativeFormHandle {
   const document = container.ownerDocument;
   let values = cloneValues(initialValues);
   let rows: Array<{ field: DeclarativeFieldContract; row: HTMLElement }> = [];
   let controlCleanups: Array<() => void> = [];
+  const groups = new Map<FormDisclosure, HTMLDetailsElement>();
 
-  function syncVisibility(): void {
+  function syncVisibility(chooseDisclosure = false): void {
     rows.forEach(({ field, row }) => {
       row.style.display = matchesVisibility(field.visibleWhen, values)
         ? ""
         : "none";
     });
+    for (const [group, details] of groups) {
+      const applicable = rows.filter(({field, row}) => group.keys.includes(field.key) && row.style.display !== "none");
+      details.hidden = applicable.length === 0;
+      if (chooseDisclosure) details.open = applicable.some(({field}) => group.configured(field.key, values[field.key]));
+    }
   }
 
   function setValue(key: string, value: unknown): void {
     values[key] = value;
-    syncVisibility();
+    syncVisibility(key === "runner");
     options.onChange?.(cloneValues(values));
   }
 
@@ -601,6 +615,11 @@ export function createDeclarativeForm(
     controlCleanups = [];
     container.innerHTML = "";
     rows = [];
+    groups.clear();
+    for (const group of options.disclosures ?? []) {
+      const details = profileSection(document, group.label);
+      groups.set(group, details);
+    }
     const fields = isUnknownArray(contract.fields) ? contract.fields : [];
     fields.forEach((field) => {
       const row = document.createElement("div");
@@ -611,10 +630,18 @@ export function createDeclarativeForm(
       const control = createFieldControl(field, values, setValue, document, options.disableAutoCapitalize === true && field.key !== "name");
       row.appendChild(control.element);
       if (control.destroy) controlCleanups.push(control.destroy);
-      container.appendChild(row);
+      const group = options.disclosures?.find(candidate => candidate.keys.includes(field.key));
+      if (!group) container.appendChild(row);
       rows.push({ field, row });
     });
-    syncVisibility();
+    for (const [group, element] of groups) {
+      for (const key of group.keys) {
+        const entry = rows.find(({field}) => field.key === key);
+        if (entry) element.appendChild(entry.row);
+      }
+      container.appendChild(element);
+    }
+    syncVisibility(true);
   }
 
   render();

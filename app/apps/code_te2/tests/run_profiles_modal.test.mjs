@@ -5,11 +5,11 @@ import { test } from "node:test";
 import { build } from "esbuild";
 import { Window } from "happy-dom";
 
-async function loadDeclarativeForm() {
+async function loadDeclarativeForm(module = "declarative-modal") {
   const result = await build({
     entryPoints: [resolve(
       import.meta.dirname,
-      "../main_page/frontend/ui/declarative-modal.ts",
+      `../main_page/frontend/ui/${module}.ts`,
     )],
     bundle: true,
     format: "esm",
@@ -20,6 +20,35 @@ async function loadDeclarativeForm() {
   const source = result.outputFiles[0].text;
   return import(`data:text/javascript;base64,${Buffer.from(source).toString("base64")}`);
 }
+
+test("advanced groups open for applicable non-default values only", async () => {
+  const { createDeclarativeForm } = await loadDeclarativeForm();
+  const { runProfileDisclosures } = await loadDeclarativeForm("run-profiles-modal");
+  const win = new Window();
+  try {
+    const host = win.document.createElement("div");
+    const fields = [
+      {key:"profileId", label:"Profile ID", kind:"text"},
+      {key:"showSaveWarning", label:"Warn", kind:"checkbox"},
+      {key:"afterRun", label:"After run", kind:"text", visibleWhen:{field:"runner", equals:"terminalTask"}},
+      {key:"sidebarUrl", label:"URL", kind:"text", visibleWhen:{field:"runner", notEquals:"pagePreview"}},
+      {key:"devTools", label:"DevTools", kind:"checkbox"},
+    ];
+    const defaults = {profileId:"build", runner:"pagePreview", showSaveWarning:true, sidebarUrl:"http://localhost", afterRun:"keepOutput", devTools:false};
+    const form = createDeclarativeForm(host,{fields},defaults,{disclosures:runProfileDisclosures});
+    const sections = () => [...host.querySelectorAll("details")];
+    assert.deepEqual(sections().map(d=>d.open),[false,false]);
+    assert.equal(host.querySelector(":scope > .declarative-field-row label").textContent,"Profile ID");
+    form.setValues({...defaults,runner:"terminalTask",showSaveWarning:false});
+    assert.deepEqual(sections().map(d=>d.open),[true,true]);
+    sections()[1].open=false;
+    const name=host.querySelector("input");
+    name.value="renamed";name.dispatchEvent(new win.Event("input"));
+    assert.equal(sections()[1].open,false);
+    assert.equal(form.getValues().sidebarUrl,"http://localhost");
+    form.destroy();
+  } finally { win.happyDOM.abort(); }
+});
 
 test("shared profile minibar starts collapsed, retains expansion on label refresh, and collapses on selection", async () => {
   const result = await build({entryPoints:[resolve(import.meta.dirname, "../../../static/js/profile-pane-layout.ts")],
@@ -33,8 +62,10 @@ test("shared profile minibar starts collapsed, retains expansion on label refres
     assert.equal(doc.querySelectorAll("#te-profile-pane-layout").length,1);
     const select=profileMinibar(pane),button=pane.querySelector("button");
     assert.equal(button.getAttribute("aria-expanded"),"false");
+    assert.equal(button.querySelector(".te-profile-hint").textContent,"Show");
     button.click();select("Bash");
     assert.equal(button.getAttribute("aria-expanded"),"true");
+    assert.equal(button.querySelector(".te-profile-hint").textContent,"Hide");
     select("Fish",true);
     assert.match(button.textContent,/Fish/);
     assert.equal(button.getAttribute("aria-expanded"),"false");

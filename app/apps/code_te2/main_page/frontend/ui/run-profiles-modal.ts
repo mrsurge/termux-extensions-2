@@ -1,10 +1,11 @@
 import { isUnknownArray } from '../../../src/rpc/value-types.ts';
-import { installProfilePaneLayout, profileMinibar } from '../../../../../static/js/profile-pane-layout.ts';
+import { installProfilePaneLayout, profileMinibar, profileSection } from '../../../../../static/js/profile-pane-layout.ts';
 import {
   createDeclarativeForm,
   createDeclarativeModalShell,
   type DeclarativeFormContract,
   type DeclarativeFormHandle,
+  type FormDisclosure,
 } from "./declarative-modal.ts";
 import {
   createJsonTextmateField,
@@ -12,6 +13,24 @@ import {
 } from "./cm6-json-textmate-field.ts";
 
 type UnknownRecord = Record<string, unknown>;
+
+// Defaults are often serialized explicitly. Presence alone doesn't mean that
+// the user customized a setting (in particular showSaveWarning defaults true).
+function configured(key: string, value: unknown): boolean {
+  if (value == null) return false;
+  if (key === "showSaveWarning") return value === false;
+  if (key === "saveDrafts") return value !== "included";
+  if (key === "runningBehavior") return value !== "just save";
+  if (key === "afterRun") return value !== "closeOnSuccess";
+  if (typeof value === "string") return Boolean(value.trim());
+  if (typeof value === "object") return Object.keys(value).length > 0;
+  return value !== false;
+}
+
+export const runProfileDisclosures: readonly FormDisclosure[] = [
+  {label: "Run behavior", keys: ["env", "runningBehavior", "afterRun", "useCustomShell", "customShell", "saveDrafts", "showSaveWarning"], configured},
+  {label: "Sidebar preview", keys: ["sidebarUrl", "port", "additionalPorts", "devRuntime", "devTools"], configured},
+];
 
 interface RunProfilesModalDeps {
   requestRunProfilesGet: () => Promise<unknown>;
@@ -178,10 +197,7 @@ export function createRunProfilesModalController(deps: RunProfilesModalDeps) {
       "Add a profile to edit run behavior for included files.";
     formEl = document.createElement("div");
 
-    const details = document.createElement("details");
-    const summary = document.createElement("summary");
-    summary.textContent = "Raw JSON";
-    details.appendChild(summary);
+    const details = profileSection(document, "Raw JSON");
     rawJsonEditor = createJsonTextmateField({
       disableAutoCapitalize: true,
       value: "",
@@ -259,6 +275,7 @@ export function createRunProfilesModalController(deps: RunProfilesModalDeps) {
     emptyEl.style.display = hasProfile ? "none" : "";
     if (!hasProfile) return;
     formHandle = createDeclarativeForm(formEl, contract, profile, {
+      disclosures: runProfileDisclosures,
       disableAutoCapitalize: true,
       onChange(values) {
         profiles[selectedIndex] = values;
