@@ -96,6 +96,9 @@ import type {
   NativeRequestMethod,
 } from "../shared/contracts";
 import { settleNativeRequest } from "../shared/native-request-contracts";
+import { configureWaylandColor } from "./wayland-color";
+
+configureWaylandColor(process.platform, process.env, app.commandLine);
 
 const SHELL_SCHEME = "te2-desktop";
 const SHELL_HOST = "shell";
