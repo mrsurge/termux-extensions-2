@@ -201,6 +201,30 @@ const electronBridge: ElectronAppViewBridge = Object.freeze({
   secondEditorReady(): Promise<{ ok: true }> {
     return invokeElectron("second_editor_ready");
   },
+  requestDetachedMenu(menu: string, token: string): Promise<void> {
+    return invokeElectron("request_detached_menu", { menu, token });
+  },
+  showDetachedMenu(token: string, items: ElectronSidebarMenuRequest["items"]): Promise<void> {
+    return invokeElectron("show_detached_menu", { token, items });
+  },
+  selectDetachedMenu(token: string, id: string): Promise<void> {
+    return invokeElectron("select_detached_menu", { token, id });
+  },
+  onDetachedMenu(listener: (menu: string, token: string) => void) {
+    const handler = (_: Electron.IpcRendererEvent, menu: string, token: string) => listener(menu, token);
+    ipcRenderer.on("te2-desktop:detached-menu", handler);
+    return () => { ipcRenderer.off("te2-desktop:detached-menu", handler); };
+  },
+  onDetachedMenuItems(listener: (token: string, items: ElectronSidebarMenuRequest["items"]) => void) {
+    const handler = (_: Electron.IpcRendererEvent, token: string, items: ElectronSidebarMenuRequest["items"]) => listener(token, items);
+    ipcRenderer.on("te2-desktop:detached-menu-items", handler);
+    return () => { ipcRenderer.off("te2-desktop:detached-menu-items", handler); };
+  },
+  onDetachedMenuAction(listener: (token: string, id: string) => void) {
+    const handler = (_: Electron.IpcRendererEvent, token: string, id: string) => listener(token, id);
+    ipcRenderer.on("te2-desktop:detached-menu-action", handler);
+    return () => { ipcRenderer.off("te2-desktop:detached-menu-action", handler); };
+  },
   dockedEditorReady(): Promise<{ ok: true }> {
     return invokeElectron("docked_editor_ready");
   },

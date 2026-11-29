@@ -24,6 +24,7 @@ export const ELECTRON_APP_VIEW_COMMANDS = [
   "write_terminal_destination",
   "write_sidebar_presentation_state",
   "open_sidebar_menu",
+"request_detached_menu", "show_detached_menu", "select_detached_menu",
   "place_sidebar_surface",
   "secondary_panel_action",
   "secondary_panel_placement",
@@ -209,7 +210,7 @@ export type ElectronSidebarSurfacePlaceRequest = {
 export type ElectronSidebarMenuItem =
   | { type: "label"; label: string }
   | { type: "separator" }
-  | { type: "item"; id: string; label: string; enabled: boolean };
+  | { type: "item"; id: string; label: string; enabled: boolean; checked?: boolean; shortcut?: string };
 
 export type ElectronSidebarMenuRequest = {
   x: number;
@@ -283,6 +284,12 @@ export type ElectronAppViewBridge = SecondaryPanelBridge & {
   openSidebarMenu(
     request: ElectronSidebarMenuRequest,
   ): Promise<{ selectedId: string | null }>;
+  requestDetachedMenu(menu: string, token: string): Promise<void>;
+  showDetachedMenu(token: string, items: ElectronSidebarMenuItem[]): Promise<void>;
+  selectDetachedMenu(token: string, id: string): Promise<void>;
+  onDetachedMenu(listener: (menu: string, token: string) => void): () => void;
+  onDetachedMenuItems(listener: (token: string, items: ElectronSidebarMenuItem[]) => void): () => void;
+  onDetachedMenuAction(listener: (token: string, id: string) => void): () => void;
   placeSidebarSurface(
     descriptor: ElectronSidebarSurfaceDescriptor,
     bounds: ElectronSidebarSurfaceBounds,

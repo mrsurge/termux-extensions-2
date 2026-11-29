@@ -24,6 +24,8 @@ import {
 import { renderDiagnosticIssuePills } from './ui/diagnostic-issue-pills.ts';
 import { createFileTabsController } from './ui/file-tabs.ts';
 import { installFileTabStyles } from './ui/file-tab-styles.ts';
+import { detachedEditorActions, installDetachedDropdowns, type DetachedDropdownBridge } from './ui/detached-menubar.ts';
+import { createEditorMenuActions } from './ui/editor-menu-actions.ts';
 import { isEditorInputOwner } from '../../monaco_editor/editor_input_owner.ts';
 import {
   MOBILE_EDITOR_FOCUS_EVENT,
@@ -72,7 +74,7 @@ export type SecondaryCommand =
 
 import { installSecondaryPanelTabs } from './secondary-panel-tabs.ts';
 import type { SecondaryPanelBridge } from './secondary-panel-contracts';
-interface SecondaryElectronBridge extends SecondaryPanelBridge {
+interface SecondaryElectronBridge extends SecondaryPanelBridge, DetachedDropdownBridge {
   setDockedEditorHistory?(historical: boolean): Promise<{ ok: true }>;
   controlDetachedSecondWindow?(action: "minimize" | "toggle_maximize"): Promise<{ ok: true }>;
   secondEditorReady(): Promise<{ ok: true }>;
@@ -143,9 +145,16 @@ const STYLE = `
   background: var(--secondary-header);
   user-select: none;
 }
+.te2-secondary-editor[data-mode='detached'] { grid-template-rows: auto minmax(0, 1fr); }
 .te2-secondary-editor[data-mode='detached'] .te2-secondary-editor-header {
+  flex-wrap: wrap;
   -webkit-app-region: drag;
 }
+.te2-secondary-editor-detach svg { width: 16px; height: 16px; pointer-events: none; }
+.te2-secondary-editor[data-mode='detached'] .te2-secondary-editor-detach .arrow { transform: rotate(180deg); transform-origin: 11px 5px; }
+.te2-secondary-editor-collapse .panel-chevron { display: none; }
+.layout-mobile #terminal-drawer .te2-secondary-editor-collapse .panel-chevron { display: inline; }
+.layout-mobile #terminal-drawer .te2-secondary-editor-collapse .pane-collapse { display: none; }
 .te2-secondary-editor[data-presentation='mobile'] {
   border-left: 0;
 }
@@ -157,7 +166,7 @@ const STYLE = `
 .te2-secondary-editor-menu {
   -webkit-app-region: no-drag;
 }
-.te2-secondary-editor button,
+.te2-secondary-editor button:not(.fe-menu-btn),
 .te2-secondary-pane-restore {
   display: inline-grid;
   place-items: center;
@@ -171,8 +180,8 @@ const STYLE = `
   background: transparent;
   font: inherit;
 }
-.te2-secondary-editor button:hover,
-.te2-secondary-editor button:focus-visible,
+.te2-secondary-editor button:not(.fe-menu-btn):hover,
+.te2-secondary-editor button:not(.fe-menu-btn):focus-visible,
 .te2-secondary-pane-restore:hover,
 .te2-secondary-pane-restore:focus-visible {
   border-color: #3d444d;
@@ -197,9 +206,16 @@ const STYLE = `
   border-bottom: 0;
 }
 .te2-secondary-editor[data-mode='detached'] .te2-secondary-file-tabs {
-  margin-inline-end: 32px;
-  -webkit-app-region: drag;
+  order: 99;
+  flex: 0 0 100%;
+  -webkit-app-region: no-drag;
 }
+.te2-secondary-editor[data-mode='detached'] .te2-secondary-editor-menu-button { margin-inline-end: auto; }
+.te2-secondary-menubar { display: none; gap: 6px; align-items: center; color: var(--fg); -webkit-app-region: no-drag; }
+.te2-secondary-menubar .fe-dropdown { max-height: calc(100vh - 42px); overflow-y: auto; }
+.te2-secondary-menubar [aria-disabled='true'] { opacity: .5; cursor: default; }
+.te2-secondary-editor[data-mode='detached'] .te2-secondary-menubar:not(:empty) { display: flex; margin-right: auto; }
+.te2-secondary-editor[data-mode='detached']:has(.te2-secondary-menubar:not(:empty)) .te2-secondary-editor-menu-button { display: none; }
 .te2-secondary-editor[data-mode='detached'] .fe-file-tab {
   -webkit-app-region: no-drag;
 }
@@ -521,13 +537,14 @@ export async function bootSecondaryEditorRuntime(
   root.dataset.presentation = presentationBridge.kind;
   root.innerHTML = `
     <header class="te2-secondary-editor-header">
+      <nav class="te2-secondary-menubar" aria-label="Editor menus"></nav>
       <button class="te2-secondary-editor-menu-button" type="button" title="File actions" aria-label="File actions">☰</button>
       <span class="te2-secondary-editor-title" title="No file open">No file open</span>
       <div class="fe-file-tabs te2-secondary-file-tabs"><div class="fe-file-tabs-track" role="tablist" aria-label="Second window files"></div></div>
       <button class="te2-secondary-editor-issues" type="button" title="Next issue" aria-label="Next issue" disabled></button>
       <button class="te2-secondary-editor-expand" type="button" title="Expand second window" aria-label="Expand second window">◧</button>
-      <button class="te2-secondary-editor-collapse" type="button" title="Collapse second window" aria-label="Collapse second window">▯</button>
-      <button class="te2-secondary-editor-detach" type="button" title="Detach second window" aria-label="Detach second window">↗</button>
+      <button class="te2-secondary-editor-collapse" type="button" title="Collapse second window" aria-label="Collapse second window"><span class="pane-collapse" aria-hidden="true">▯</span><span class="panel-chevron" aria-hidden="true">▼</span></button>
+      <button class="te2-secondary-editor-detach" type="button" title="Detach second window" aria-label="Detach second window"><svg viewBox="0 0 16 16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path d="M7 3H2v11h11V9"/><path class="arrow" d="M8 8l6-6m-5 0h5v5"/></svg></button>
       <button data-native-window="minimize" hidden type="button" title="Minimize second window" aria-label="Minimize second window">−</button>
       <button data-native-window="toggle_maximize" hidden type="button" title="Maximize or restore second window" aria-label="Maximize or restore second window">□</button>
       <button class="te2-secondary-editor-close" type="button" title="Close second window" aria-label="Close second window">×</button>
@@ -565,6 +582,23 @@ export async function bootSecondaryEditorRuntime(
   }
   const titleEl = title;
   const nativeBridge = runtimeWindow().te2Electron;
+  const nav = root.querySelector('nav');
+  if (!inline && nav && nativeBridge && typeof nativeBridge.onDetachedMenuItems === 'function') {
+    const perform = createEditorMenuActions({
+      request: (method, params) => connection.request(method, params, 8000),
+      pickFile: async () => (await window.teFilePicker?.open({title:'Open file', mode:'file', startPath:projectPath}))?.path ?? null,
+      pickSavePath: chooseSaveDestination,
+      promptLine: () => window.teUI.dialog.prompt('Go to line:'),
+      saveUntitled: () => {}, toast: message => host.toast(message),
+    });
+    inputBridgeCleanups.push(installDetachedDropdowns(nav, nativeBridge, id => {
+      const action = detachedEditorActions.get(id);
+      if (!action || currentMode !== 'detached') return;
+      if (historicalView && action === 'find') void historicalView.find();
+      else if (historicalView && action === 'copy') void historicalView.copy();
+      else if (!historicalView || action === 'open') void perform(action);
+    }, e => host.toast(String(e))));
+  }
   const panels = presentationBridge.kind === 'electron' && nativeBridge?.onSecondaryPanels
     ? installSecondaryPanelTabs(root, nativeBridge, message => host.toast(message)) : null;
   if (panels) inputBridgeCleanups.push(() => panels.dispose());
@@ -691,11 +725,18 @@ export async function bootSecondaryEditorRuntime(
     presentationBridge.publishContent(path ? { kind: 'workingFile', label } : { kind: 'empty' });
   }
 
+  function applyMenuFontScale(preferences: unknown): void {
+    if (inline || !nav) return;
+    const scale = asRecord(asRecord(preferences).editor).fontScale;
+    if (typeof scale === 'number') document.documentElement.style.setProperty('--chrome-font-scale', String(scale));
+  }
+
   async function applyHostState(state: HostState): Promise<void> {
     if (disposed) return;
     if (state.openState !== undefined || state.recents !== undefined) tabs.refreshOpenState(state);
     if (state.preferences !== undefined) {
       historicalPreferences = state.preferences;
+      applyMenuFontScale(state.preferences);
       historicalView?.updatePreferences(historicalPreferences);
     }
     projectPath = stringValue(state.activeProject);
@@ -782,19 +823,23 @@ export async function bootSecondaryEditorRuntime(
     }
   }
 
-  async function saveAs(): Promise<void> {
-    if (contentLifecycle.historical || !currentPath || busy) return;
+  async function chooseSaveDestination(path: string): Promise<string | null> {
     const choice = await window.teFilePicker?.saveFile({
       title: 'Save As',
-      startPath: toAbsolute(parentDir(currentPath), null, HOME_DIR),
-      filename: basename(currentPath),
+      startPath: toAbsolute(parentDir(path), null, HOME_DIR),
+      filename: basename(path),
       selectLabel: 'Save',
     });
-    if (!choice?.path) return;
+    if (!choice?.path) return null;
     if (choice.existed && !(await window.teUI.dialog.confirm('File exists. Overwrite?'))) {
-      return;
+      return null;
     }
-    await save(toAbsolute(choice.path, null, HOME_DIR));
+    return toAbsolute(choice.path, null, HOME_DIR);
+  }
+  async function saveAs(): Promise<void> {
+    if (contentLifecycle.historical || !currentPath || busy) return;
+    const target = await chooseSaveDestination(currentPath);
+    if (target) await save(target);
   }
 
   async function discardDraft(): Promise<void> {
@@ -886,8 +931,8 @@ export async function bootSecondaryEditorRuntime(
       }
       const detach = root.querySelector<HTMLButtonElement>('.te2-secondary-editor-detach');
       if (detach) {
-        detach.textContent = currentMode === 'detached' ? '↙' : '↗';
         detach.title = currentMode === 'detached' ? 'Attach second window' : 'Detach second window';
+        detach.setAttribute('aria-label', detach.title);
       }
       return;
     }
@@ -931,6 +976,7 @@ export async function bootSecondaryEditorRuntime(
       if (params.preferences !== undefined) {
         ++preferenceEpoch;
         historicalPreferences = params.preferences;
+        applyMenuFontScale(params.preferences);
         historicalView?.updatePreferences(historicalPreferences);
       }
     } else if (method === UI_IPC_RPC_NOTIFICATIONS.editorReady) {

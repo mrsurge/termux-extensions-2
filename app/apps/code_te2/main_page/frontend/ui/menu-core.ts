@@ -28,10 +28,10 @@ export function createMenuCoreController(deps: Dependencies) {
   const branchButton = document.getElementById('menu-branch-btn');
   const branchPanel = document.getElementById('menu-branch-dd');
   if (branchButton && branchPanel) menus.push({ button: branchButton, panel: branchPanel });
-  let mouseMenu: HTMLElement | null = null;
+
 
   function closeAllMenus() {
-    mouseMenu = null;
+
     for (const { button, panel } of menus) {
       panel.classList.remove('show');
       button.setAttribute('aria-expanded', 'false');
@@ -60,53 +60,15 @@ export function createMenuCoreController(deps: Dependencies) {
   }
 
   function installPrimaryMenuButtons() {
-    for (const { button, panel } of menus) {
-      button.setAttribute('aria-controls', panel.id);
-      button.setAttribute('aria-expanded', 'false');
-      let pressedWith = '';
-      button.addEventListener('pointerdown', event => { pressedWith = event.pointerType; });
-      button.addEventListener('pointercancel', () => { pressedWith = ''; });
-
-      const open = (mouse: boolean) => {
-        closeAllMenus();
-        if (panel === branchPanel) {
-          const branch = deps.getBranchMenuHandle();
-          if (!branch) return;
-          branch.open();
-        } else {
-          panel.classList.add('show');
-        }
-        button.setAttribute('aria-expanded', 'true');
-        if (mouse) mouseMenu = panel;
-      };
-      button.addEventListener('click', event => {
-        event.stopPropagation();
-        // Keyboard and programmatic clicks have no pointer activation.
-        const mouse = event.detail !== 0 &&
-          (('pointerType' in event && event.pointerType) || pressedWith) === 'mouse';
-        pressedWith = '';
-        if (panel.classList.contains('show')) closeAllMenus();
-        else open(mouse);
-      });
-      button.addEventListener('pointerenter', event => {
-        if (event.pointerType !== 'mouse' || mouseMenu === panel ||
-            !mouseMenu?.classList.contains('show')) return;
-        open(true);
-        button.focus({ preventScroll: true });
-      });
-    }
-    document.addEventListener('pointerdown', event => {
-      if (!mouseMenu || menus.some(({ button, panel }) =>
-        event.composedPath().includes(button) || event.composedPath().includes(panel))) return;
-      closeAllMenus();
-    }, true);
-    document.addEventListener('keydown', event => {
-      if (event.key !== 'Escape' || !mouseMenu?.classList.contains('show')) return;
-      const trigger = menus.find(menu => menu.panel === mouseMenu)?.button;
-      closeAllMenus();
-      trigger?.focus({ preventScroll: true });
-    });
-    window.addEventListener('blur', () => { if (mouseMenu) closeAllMenus(); });
+    installMenubarTracking(menus, panel => {
+      if (panel !== branchPanel) panel.classList.add('show');
+      else {
+        const branch = deps.getBranchMenuHandle();
+        if (!branch) return false;
+        branch.open();
+      }
+      return true;
+    }, closeAllMenus);
     installRunButtonInteractions(
       deps.runActiveBtn,
       deps.runCurrentFile,
@@ -120,6 +82,54 @@ export function createMenuCoreController(deps: Dependencies) {
   }
 
   return { closeAllMenus, bindMenuToggle, installPrimaryMenuButtons };
+}
+
+export function installMenubarTracking(menus: {button: HTMLElement; panel: HTMLElement}[],
+  show: (panel: HTMLElement) => boolean, dismiss: () => void, signal?: AbortSignal) {
+  let mouseMenu: HTMLElement | null = null;
+  const close = () => { mouseMenu = null; dismiss(); };
+    for (const { button, panel } of menus) {
+      button.setAttribute('aria-controls', panel.id);
+      button.setAttribute('aria-expanded', 'false');
+      let pressedWith = '';
+      button.addEventListener('pointerdown', event => { pressedWith = event.pointerType; });
+      button.addEventListener('pointercancel', () => { pressedWith = ''; });
+
+      const open = (mouse: boolean) => {
+        close();
+        if (!show(panel)) return;
+        button.setAttribute('aria-expanded', 'true');
+        if (mouse) mouseMenu = panel;
+      };
+      button.addEventListener('click', event => {
+        event.stopPropagation();
+        // Keyboard and programmatic clicks have no pointer activation.
+        const mouse = event.detail !== 0 &&
+          (('pointerType' in event && event.pointerType) || pressedWith) === 'mouse';
+        pressedWith = '';
+        if (panel.classList.contains('show')) close();
+        else open(mouse);
+      }, {signal});
+      button.addEventListener('pointerenter', event => {
+        if (event.pointerType !== 'mouse' || mouseMenu === panel ||
+            !mouseMenu?.classList.contains('show')) return;
+        open(true);
+        button.focus({ preventScroll: true });
+      }, {signal});
+    }
+    document.addEventListener('pointerdown', event => {
+      if (!menus.some(menu => menu.panel.classList.contains('show')) || menus.some(({ button, panel }) =>
+        event.composedPath().includes(button) || event.composedPath().includes(panel))) return;
+      close();
+    }, {capture:true, signal});
+    document.addEventListener('keydown', event => {
+      if (event.key !== 'Escape') return;
+      const trigger = menus.find(menu => menu.panel.classList.contains('show'))?.button;
+      if (!trigger) return;
+      close();
+      trigger.focus({ preventScroll: true });
+    }, {signal});
+    window.addEventListener('blur', () => { close(); }, {signal});
 }
 
 interface RunButtonInteractionOptions {

@@ -28,6 +28,7 @@ import { createSearchPanelController } from './main_page/frontend/ui/search-pane
 import { createMenuCoreController } from './main_page/frontend/ui/menu-core.ts';
 import { installBasicMenuActions } from './main_page/frontend/ui/menu-actions-basic.ts';
 import { createEditorMenuActions } from './main_page/frontend/ui/editor-menu-actions.ts';
+import { installDetachedMenuOwner } from './main_page/frontend/ui/detached-menubar.ts';
 import { createRunProfilesModalController } from './main_page/frontend/ui/run-profiles-modal.ts';
 import { installSimplePreferenceMenuActions } from './main_page/frontend/ui/menu-actions-preferences.ts';
 import { installAdvancedMenuActions } from './main_page/frontend/ui/menu-actions-advanced.ts';
@@ -1779,6 +1780,7 @@ export default async function initFileEditor(rootEl: HTMLElement, api: HostApi, 
     sidebarShortcuts,
     ensureEditorFrameReady: () => ensureEditorFrameReady(),
   }).start();
+  installDetachedMenuOwner(message => host.toast(message));
   installLayoutPresentation({
     root, sidebar: sidebarDrawerEl, clientId, selectTab: restoreTab,
     setSidebar: open => open ? hostSidebarRuntime.openDrawer() : hostSidebarRuntime.closeDrawer(),

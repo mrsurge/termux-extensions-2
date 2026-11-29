@@ -227,6 +227,8 @@ export function validateElectronSidebarMenuRequest(
           MAX_LABEL_LENGTH,
           true,
         ),
+        ...(item.checked === undefined ? {} : { checked: strictBoolean(item.checked, "menu checked") }),
+        ...(item.shortcut === undefined ? {} : { shortcut: boundedString(item.shortcut, "menu shortcut", 80, true) }),
         enabled: strictBoolean(
           item.enabled,
           `Sidebar menu item ${index} enabled`,

@@ -100,6 +100,9 @@ export class SecondaryEditorRegistry {
   }
 
   get nativePanelHost(): boolean { return !!this.#view; }
+  get detachedContents(): WebContents | undefined {
+    return this.#parent === "detached" ? this.#view?.webContents : undefined;
+  }
   panelHostBounds(): Electron.Rectangle { return this.#view?.getBounds() ?? { x: 0, y: 0, width: 0, height: 0 }; }
   publishPanels(state: import("../shared/app-view-contracts").SecondaryPanelSnapshot): void {
     this.#view?.webContents.send("te2-desktop:secondary-panels", state);
@@ -484,6 +487,7 @@ export class SecondaryEditorRegistry {
     if (this.#parent !== "main") {
       this.#removeFromParent();
       mainWindow.contentView.addChildView(view);
+      view.setBorderRadius(0);
       this.#parent = "main";
     }
     this.#closeDetachedWindow();
@@ -504,6 +508,7 @@ export class SecondaryEditorRegistry {
         minWidth: 440,
         minHeight: 300,
         frame: false,
+        roundedCorners: true,
         show: false,
         autoHideMenuBar: true,
         backgroundColor: "#0d1117",
@@ -533,6 +538,7 @@ export class SecondaryEditorRegistry {
     if (this.#parent !== "detached") {
       this.#removeFromParent();
       window.contentView.addChildView(view);
+      view.setBorderRadius(8);
       this.#parent = "detached";
     }
     this.#layoutDetached();

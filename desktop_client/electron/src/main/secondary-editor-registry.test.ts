@@ -21,7 +21,7 @@ test("working pane docks directly, detaches to one native view and returns to th
       setZoomFactor() {}, setWindowOpenHandler() {}, async loadURL() {},
       send(_channel: string, command: ElectronSecondEditorCommand) { native.push(command); },
     });
-    setBounds() {} setBackgroundColor() {} setVisible() {}
+    setBounds() {} setBackgroundColor() {} setVisible() {} setBorderRadius(_radius: number) {}
   }
   const bounds = { x: 0, y: 0, width: 800, height: 600 };
   class Window extends EventEmitter {

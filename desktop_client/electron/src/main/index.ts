@@ -397,6 +397,7 @@ async function handleAppViewControl(
       "minimize_second_window", "toggle_maximize_second_window",
       "second_editor_ready",
       "open_sidebar_menu",
+      "request_detached_menu", "select_detached_menu",
       "secondary_panel_snapshot", "secondary_panel_placement", "secondary_panel_action",
       "set_docked_editor_history",
     ].includes(command)
@@ -628,15 +629,40 @@ async function handleAppViewControl(
     );
     return { ok: true };
   }
+  if (command === "request_detached_menu" || command === "show_detached_menu" || command === "select_detached_menu") {
+    const secondary = secondaryEditorRegistry?.detachedContents;
+    if (!secondary || !appView || !payload || typeof payload !== "object" || !("token" in payload)
+      || typeof payload.token !== "string" || !/^[a-zA-Z0-9-]{1,64}$/.test(payload.token))
+      throw new Error("Invalid detached menu request");
+    if (command === "show_detached_menu") {
+      if (role !== "primary" || !("items" in payload)) throw new Error("Invalid detached menu owner");
+      const {items} = validateElectronSidebarMenuRequest({x:0,y:0,items:payload.items});
+      secondary.send("te2-desktop:detached-menu-items", payload.token, items);
+    } else {
+      if (secondary !== event.sender) throw new Error("Not the detached editor");
+      if (command === "request_detached_menu") {
+        if (!("menu" in payload) || typeof payload.menu !== "string" || !["file","edit","editor","view"].includes(payload.menu))
+          throw new Error("Unknown detached menu");
+        appView.webContents.send("te2-desktop:detached-menu", payload.menu, payload.token);
+      } else {
+        if (!("id" in payload) || typeof payload.id !== "string" || !/^item:[0-9]+$/.test(payload.id))
+          throw new Error("Unknown detached menu selection");
+        appView.webContents.send("te2-desktop:detached-menu-action", payload.token, payload.id);
+      }
+    }
+    return;
+  }
   if (command === "open_sidebar_menu") {
     const request = validateElectronSidebarMenuRequest(payload);
-    const window = role === "secondary" ? secondaryEditorRegistry?.ownerWindow(event.sender) : mainWindow;
+    const contents = event.sender;
+    const secondary = role === "secondary";
+    const window = secondary ? secondaryEditorRegistry?.ownerWindow(contents) : mainWindow;
     if (!window || window.isDestroyed()) {
       throw new Error("Sidebar menu host is unavailable");
     }
-    const bounds = role === "secondary" ? secondaryEditorRegistry?.panelHostBounds() : appViewBounds();
+    const bounds = secondary ? secondaryEditorRegistry?.panelHostBounds() : appViewBounds();
     if (!bounds) throw new Error("Editor menu host is unavailable");
-    const zoom = Math.max(0.25, event.sender.getZoomFactor());
+    const zoom = Math.max(0.25, contents.getZoomFactor());
     const x = Math.max(
       bounds.x,
       Math.min(bounds.x + bounds.width, bounds.x + Math.round(request.x * zoom)),

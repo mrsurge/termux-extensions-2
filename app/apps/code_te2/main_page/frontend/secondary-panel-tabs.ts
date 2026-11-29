@@ -21,7 +21,7 @@ export function installSecondaryPanelTabs(root: HTMLElement, bridge: SecondaryPa
       const r = body.getBoundingClientRect();
       const hit = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2);
       const visible = document.visibilityState !== 'hidden' && hit && body.contains(hit) &&
-        !document.querySelector('.fe-modal[aria-hidden="false"], #fe-agent-dd.show');
+!document.querySelector('.fe-modal[aria-hidden="false"], #fe-agent-dd.show, .te2-secondary-menubar .fe-dropdown.show');
       const bounds = { x: r.x, y: r.y, width: visible ? r.width : 0, height: visible ? r.height : 0 };
       const key = JSON.stringify([panel.presentationId, bounds]);
       if (key === lastPlacement) return;

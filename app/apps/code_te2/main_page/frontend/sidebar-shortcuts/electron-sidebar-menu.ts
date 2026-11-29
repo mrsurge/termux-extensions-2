@@ -1,7 +1,7 @@
 export type ElectronSidebarMenuItem =
   | { type: "label"; label: string }
   | { type: "separator" }
-  | { type: "item"; id: string; label: string; enabled: boolean };
+  | { type: "item"; id: string; label: string; enabled: boolean; checked?: boolean; shortcut?: string };
 
 interface ElectronSidebarMenuBridge {
   openSidebarMenu(request: {
