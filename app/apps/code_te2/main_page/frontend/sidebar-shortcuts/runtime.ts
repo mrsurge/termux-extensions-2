@@ -40,7 +40,6 @@ import {
   UI_PREF_KEY_ACTIVE,
   UI_PREF_KEY_HEADER_DISPLAY,
   UI_PREF_KEY_SHORTCUTS,
-  UI_PREF_KEY_TOGGLE_DISPLAY,
 } from "./constants.ts";
 import {
   configureDevToolsTargetNavigation,
@@ -1275,18 +1274,6 @@ export function initSidebarShortcuts(
       return { active: appDockDefault, activeId };
     }
     return { active: null, activeId: "" };
-  }
-
-  function _applyToggleDisplay(uiPrefs: UnknownRecord) {
-    const display = _normStr(uiPrefs?.[UI_PREF_KEY_TOGGLE_DISPLAY]) || "icon";
-    try {
-      const radios = (editorSettingsModalEl || document).querySelectorAll<HTMLInputElement>(
-        'input[name="agent-toggle-display"]',
-      );
-      radios.forEach((r) => {
-        r.checked = r.value === display;
-      });
-    } catch (_) {}
   }
 
   function _applyHeaderDisplayMode(uiPrefs: UnknownRecord) {
@@ -3348,7 +3335,6 @@ export function initSidebarShortcuts(
       (sc) => _isAppDockEntry(sc) || _isUrlSlotEntry(sc),
     );
     const runningSet = _runningCache instanceof Set ? _runningCache : new Set();
-    const isMobileLayout = !!document.querySelector(".fe-root.layout-mobile");
     const dockDebugNumbers = _dockDebugNumbersEnabled();
 
     const retainedDockScrollLeft = gridEl.scrollLeft;
@@ -3466,7 +3452,7 @@ export function initSidebarShortcuts(
       _closeHeaderIconMenu();
     });
 
-    if (isMobileLayout) {
+    { // Keep mounted; layout-mobile controls visibility across rotations.
       const cell = document.createElement("div");
       cell.className =
         "agent-drawer__icon-cell agent-drawer__icon-cell--explorer";
@@ -5210,8 +5196,6 @@ export function initSidebarShortcuts(
     if (!dd) return;
     dd.innerHTML = "";
 
-    const display =
-      _normStr(_latestUiPrefs?.[UI_PREF_KEY_TOGGLE_DISPLAY]) || "icon";
     const shortcuts = isUnknownArray(_shortcutsCache) ? _shortcutsCache : [];
     const appDockEntries = _collectAppDockEntries();
 
@@ -5239,16 +5223,9 @@ export function initSidebarShortcuts(
         item.style.gap = "8px";
         item.style.alignItems = "center";
 
-        if (display === "icon" || display === "both") {
-          item.appendChild(_renderIconNode(_effectiveShortcutIcon(sc), 16));
-        }
-        if (display === "text" || display === "both") {
-          const text = document.createElement("span");
-          text.textContent = label;
-          item.appendChild(text);
-        } else {
-          item.title = label;
-        }
+        item.appendChild(_renderIconNode(_effectiveShortcutIcon(sc), 16));
+        item.title = label;
+        item.setAttribute("aria-label", label);
 
         item.addEventListener("click", (ev) => {
           ev.stopPropagation();
@@ -5354,7 +5331,6 @@ export function initSidebarShortcuts(
 
     _settingsUiMutating = true;
     try {
-      _applyToggleDisplay(_latestUiPrefs);
       _applyHeaderDisplayMode(_latestUiPrefs);
       _shortcutsCache = shortcutPreferences(_latestUiPrefs?.[UI_PREF_KEY_SHORTCUTS]);
     } finally {
@@ -5650,19 +5626,6 @@ export function initSidebarShortcuts(
     _setKind(SHORTCUT_KIND_URL);
 
     // Settings radios: update prefs.
-    try {
-      const radios = (editorSettingsModalEl || document).querySelectorAll<HTMLInputElement>(
-        'input[name="agent-toggle-display"]',
-      );
-      radios.forEach((r) => {
-        r.addEventListener("change", () => {
-          if (_settingsUiMutating) return;
-          if (!r.checked) return;
-          _sendUiPrefUpdate(UI_PREF_KEY_TOGGLE_DISPLAY, r.value);
-        });
-      });
-    } catch (_) {}
-
     try {
       const headerRadios = (editorSettingsModalEl || document).querySelectorAll<HTMLInputElement>(
         'input[name="agent-header-display"]',

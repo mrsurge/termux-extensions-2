@@ -123,5 +123,10 @@ test('dock scroll boundary leaves popup outside overflow and reserves title spac
   const runtime = fs.readFileSync('main_page/frontend/sidebar-shortcuts/runtime.ts', 'utf8');
   assert.match(runtime, /fixedControls\.appendChild\(launcherCell\)/);
   assert.match(runtime, /cell\.appendChild\(dot\);\s*fixedControls\.appendChild\(cell\)/);
+  assert.doesNotMatch(runtime, /if \(isMobileLayout\)\s*\{\s*const cell/);
+  assert.match(template, /\.agent-drawer__icon-cell--explorer\s*\{\s*display: none;/);
+  assert.match(template, /\.layout-mobile \.agent-drawer__icon-cell--explorer\s*\{\s*display: grid;/);
+  assert.equal(win.document.querySelector('[name="agent-toggle-display"]'), null);
+  assert.equal(win.document.querySelectorAll('[name="agent-header-display"]').length, 3);
   win.happyDOM.abort();
 });

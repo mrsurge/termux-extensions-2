@@ -59,7 +59,6 @@ DEFAULT_UI_PREFS: JsonDict = {
     # - agentActiveShortcutId is ignored by the clientized sidebar tab/view model
     # - agentShortcuts[*].header is accepted on input but ignored by rendering
     "agentActiveShortcutId": "",
-    "agentToggleDisplay": "icon",  # "icon" | "text" | "both"
     "agentHeaderDisplay": "text",  # "icon" | "text" | "both"
     # Shortcuts list:
     #   [{"id": "...", "kind": "url"|"framework_app", "app_id": "...", "label": "...", "url": "...", "version": "...", "icon": {...}, "load": "...", "header": bool, "last_used": int}]

@@ -28,7 +28,6 @@ The DOM ids and UI preference keys still use the historical `agent*` names becau
 existing sidebar shortcut preferences and CSS depend on them:
 
 - `agentActiveShortcutId`
-- `agentToggleDisplay`
 - `agentHeaderDisplay`
 - `agentShortcuts`
 - `#agent-drawer`, `#fe-agent-toggle`, and shortcut-modal ids

@@ -129,7 +129,7 @@ def _normalize_string_pref(key: str, value: object) -> str:
     if not isinstance(value, str):
         raise RuntimeError("prefs:updateUi requires 'value' (string)")
     normalized = value.strip()
-    if key in ("agentToggleDisplay", "agentHeaderDisplay") and normalized not in ("icon", "text", "both"):
+    if key == "agentHeaderDisplay" and normalized not in ("icon", "text", "both"):
         raise RuntimeError(f"{key} must be one of: icon, text, both")
     return normalized
 
