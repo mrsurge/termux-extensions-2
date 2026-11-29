@@ -10,6 +10,7 @@ from typing import cast
 
 from .monaco_editor.editor_backend_services.contracts import JsonMap
 from .runner_profile_shell_manager import runner_profile_shell_state
+from .terminal_shell_facts import get_terminal_shell_fact
 from .runner_profiles import (
     RunProfile,
     load_run_profiles,
@@ -39,6 +40,28 @@ READINESS_MAX_DELAY_SECONDS = 0.8
 
 _readiness_tasks: dict[str, asyncio.Task[object]] = {}
 _event_handlers_registered = False
+_task_preview_ids: set[str] = set()
+
+
+def begin_task_preview(shell_id: str) -> None:
+    _task_preview_ids.add(shell_id)
+
+
+async def release_task_preview(shell_id: str, *, source: str) -> None:
+    owned = shell_id in _task_preview_ids or any(
+        surface.get("runner") == "terminalTask" and surface.get("shellId") == shell_id
+        for slot in _sidebar_slots().values() if (surface := _surface_from_slot(slot))
+    )
+    if not owned:
+        return
+    from .host.run_target_service import release_run_target_route
+    try:
+        await release_run_target_route(owner_id="terminal-task:" + shell_id, shell_id=shell_id)
+    except Exception as exc:
+        logger.warning("Failed to release preview routes for task %s: %s", shell_id, exc)
+    finally:
+        await close_run_profile_surface_for_shell(shell_id=shell_id, shell_label="", source=source)
+        _task_preview_ids.discard(shell_id)
 
 
 def run_profile_surface_id(project_root: str | Path, profile_id: str) -> str:
@@ -61,6 +84,8 @@ def build_run_profile_surface(
     refresh_revision: int = 0,
 ) -> JsonMap:
     surface_id = run_profile_surface_id(project_root, profile.profile_id)
+    if profile.runner == "terminalTask":
+        surface_id += ":" + shell_id
     return {
         "dto": SURFACE_DTO,
         "version": SURFACE_VERSION,
@@ -82,11 +107,14 @@ async def wait_for_run_profile_url(
     profile_id: str,
     shell_id: str,
     url: str,
+    terminal_task: bool = False,
 ) -> None:
     # HTTP client/CLI dependencies are unnecessary until a URL-backed run starts.
     import httpx
 
     surface_id = run_profile_surface_id(project_root, profile_id)
+    if terminal_task:
+        surface_id += ":" + shell_id
     current_task: asyncio.Task[object] | None = asyncio.current_task()
     if current_task is None:
         raise RuntimeError("Run Profile readiness requires an asyncio task")
@@ -102,6 +130,8 @@ async def wait_for_run_profile_url(
         timeout = httpx.Timeout(READINESS_REQUEST_TIMEOUT_SECONDS)
         async with httpx.AsyncClient(timeout=timeout, follow_redirects=True) as client:
             while True:
+                if terminal_task:
+                    require_live_task(shell_id)
                 try:
                     async with client.stream("GET", url) as response:
                         if response.status_code != 404:
@@ -127,6 +157,12 @@ def cancel_run_profile_url_readiness(
     task = _readiness_tasks.pop(run_profile_surface_id(project_root, profile_id), None)
     if task is not None and not task.done():
         _ = task.cancel()
+
+
+def require_live_task(shell_id: str) -> None:
+    fact = get_terminal_shell_fact(shell_id)
+    if not fact or fact.status != "running" or not fact.pid:
+        raise ValueError("Task is no longer running")
 
 
 def cancel_all_run_profile_url_readiness() -> None:
@@ -202,6 +238,8 @@ async def close_run_profile_surface_for_shell(
             continue
         surface_shell_id = _text(surface.get("shellId"))
         surface_shell_label = _text(surface.get("shellLabel"))
+        if surface.get("runner") == "terminalTask" and surface_shell_id != shell_id:
+            continue
         if not (
             (shell_id and surface_shell_id == shell_id)
             or (shell_label and surface_shell_label == shell_label)
@@ -209,7 +247,7 @@ async def close_run_profile_surface_for_shell(
             continue
         project_root = _text(surface.get("projectPath"))
         profile_id = _text(surface.get("profileId"))
-        if project_root and profile_id:
+        if project_root and profile_id and surface.get("runner") != "terminalTask":
             cancel_run_profile_url_readiness(project_root, profile_id)
         _ = await handle_ui_sidebar_window_close_request(
             {
@@ -229,6 +267,10 @@ async def reconcile_run_profile_surfaces(live_shell_ids: set[str]) -> int:
         surface = _surface_from_slot(slot)
         shell_id = _text(surface.get("shellId")) if surface else ""
         if not shell_id or shell_id in live_shell_ids:
+            continue
+        if surface.get("runner") == "terminalTask":
+            await release_task_preview(shell_id, source="task_preview_reconcile")
+            closed += 1
             continue
         _ = await handle_ui_sidebar_window_close_request(
             {
@@ -281,10 +323,17 @@ async def _handle_file_saved(event: WorkerEvent) -> None:
             )
         ):
             continue
-        state = await runner_profile_shell_state(
-            project_root=project_root,
-            profile_id=profile.profile_id,
-        )
+        if profile.runner == "terminalTask":
+            for slot in _sidebar_slots().values():
+                surface = _surface_from_slot(slot)
+                if (surface.get("runner") == "terminalTask" and surface.get("projectPath") == _root_text(project_root)
+                        and surface.get("profileId") == profile.profile_id):
+                    sid = _text(surface.get("shellId"))
+                    fact = get_terminal_shell_fact(sid)
+                    if fact and fact.status == "running":
+                        await _refresh_surface_slot(project_root=project_root, profile=profile, shell_id=sid)
+            continue
+        state = await runner_profile_shell_state(project_root=project_root, profile_id=profile.profile_id)
         if not state.running:
             continue
         await _refresh_surface_slot(
@@ -301,6 +350,8 @@ async def _refresh_surface_slot(
     shell_id: str,
 ) -> bool:
     host_id = run_profile_surface_host_id(project_root, profile.profile_id)
+    if profile.runner == "terminalTask":
+        host_id += ":" + shell_id
     slot = _sidebar_slots().get(host_id)
     surface = _surface_from_slot(slot)
     if slot is None or not surface or _text(surface.get("shellId")) != shell_id:
@@ -336,10 +387,11 @@ def _surface_slot_payload(
     project_root = _text(surface.get("projectPath"))
     profile_id = _text(surface.get("profileId"))
     revision = _integer(surface.get("refreshRevision"))
-    target_id = run_profile_surface_id(project_root, profile_id) if profile.dev_tools else ""
+    target_id = _text(surface.get("surfaceId")) if profile.dev_tools else ""
     payload: JsonMap = {
         "kind": "url",
-        "host_id": run_profile_surface_host_id(project_root, profile_id),
+        "host_id": run_profile_surface_host_id(project_root, profile_id) + (
+            ":" + _text(surface.get("shellId")) if profile.runner == "terminalTask" else ""),
         "title": title,
         "label": label,
         "url": _text(surface.get("url")),

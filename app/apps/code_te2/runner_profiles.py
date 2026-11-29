@@ -383,9 +383,8 @@ def _profile_from_json(data: JsonObject, *, index: int) -> RunProfile:
         cwd = ""
         args: tuple[str, ...] = ()
         env: dict[str, str] = {}
-    elif runner == "terminalTask":
-        # Switching from a managed runner can leave hidden preview keys in raw JSON.
-        # Task terminals neither validate nor publish those services.
+    elif runner == "terminalTask" and not _text(data.get("sidebarUrl") or data.get("sidebar_url")):
+        # A blank URL opts out, including stale options hidden by the form.
         dev_tools = dev_runtime = False
         sidebar_url = ""
         port = None

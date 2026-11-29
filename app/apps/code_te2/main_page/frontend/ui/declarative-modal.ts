@@ -22,6 +22,8 @@ export interface DeclarativeFieldOption {
 }
 
 export interface DeclarativeFieldVisibility {
+  or?: DeclarativeFieldVisibility;
+  nonempty?: boolean;
   and?: DeclarativeFieldVisibility;
   field: string;
   equals?: unknown;
@@ -157,8 +159,10 @@ function matchesVisibility(
   values: Record<string, unknown>,
 ): boolean {
   if (!rule) return true;
+  if (rule.or && matchesVisibility(rule.or, values)) return true;
   if (rule.and && !matchesVisibility(rule.and, values)) return false;
   const current = values[rule.field];
+  if (rule.nonempty && !(typeof current === 'string' && current.trim())) return false;
   if (
     Object.prototype.hasOwnProperty.call(rule, "equals") &&
     !sameValue(current, rule.equals)

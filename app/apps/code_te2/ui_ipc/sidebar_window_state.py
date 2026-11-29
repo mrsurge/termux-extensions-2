@@ -462,7 +462,8 @@ def _normalize_run_profile_surface(value: object, *, canonical_url: str) -> Json
     url = _validate_url_slot_url(_norm(raw.get("url")))
     if not all((surface_id, project_path, profile_id, runner, shell_id, shell_label)):
         raise ValueError("runProfileSurface identity is incomplete")
-    if runner not in {"pagePreview", "node", "python", "custom"}:
+    from ..runner_profiles import KNOWN_RUNNERS
+    if runner not in KNOWN_RUNNERS:
         raise ValueError("runProfileSurface runner is invalid")
     if url != canonical_url:
         raise ValueError("runProfileSurface URL must match the Sidebar URL")

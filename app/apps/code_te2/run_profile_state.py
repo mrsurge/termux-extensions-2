@@ -178,6 +178,7 @@ async def _build_profile_state_projection(
     )
     if (
         reconcile_stale_route
+        and profile.runner != "terminalTask"
         and run_profile_shell_facts_ready()
         and not state.running
         and (profile.runner == "pagePreview" or profile.port is not None)

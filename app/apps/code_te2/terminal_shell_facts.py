@@ -87,6 +87,11 @@ def get_terminal_shell_fact(shell_id: str) -> TerminalShellFact | None:
     return _facts.get(shell_id.strip())
 
 
+def live_task_terminal_ids() -> set[str]:
+    return {key for key, fact in _facts.items()
+            if fact.label.startswith("code-editor-terminal:task:") and fact.status == "running" and fact.pid}
+
+
 def configure_terminal_facts_changed(callback: TerminalFactsChanged) -> None:
     global _facts_changed
     _facts_changed = callback

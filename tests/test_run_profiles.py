@@ -1075,6 +1075,68 @@ class RunTargetServiceTests(unittest.IsolatedAsyncioTestCase):
 
 
 class RunProfileProcessStateTests(unittest.IsolatedAsyncioTestCase):
+    async def test_task_preview_opens_drawer_before_probe_and_keeps_task_on_failure(self) -> None:
+        from app.apps.code_te2 import terminal_backend, terminal_shell_facts
+        from app.apps.code_te2.ui_ipc import notifications
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            match = self._match(root)
+            match = replace(match, profile=replace(match.profile, runner="terminalTask", dev_tools=True))
+            launch = AsyncMock(return_value={"shell_id":"task-a", "project_path":str(root), "reused":False})
+            reveal, routes, probe, surface, cleanup, stop = (AsyncMock() for _ in range(6))
+            routes.return_value = {"ownerId":"terminal-task:task-a"}
+            async def check(**kwargs: object) -> None:
+                reveal.assert_awaited_once()
+                self.assertEqual(reveal.await_args.kwargs["client_instance_id"], "client-a")
+                self.assertEqual(kwargs["shell_id"], "task-a")
+            probe.side_effect = check
+            from app.apps.code_te2.terminal_shell_facts import TerminalShellFact
+            fact = TerminalShellFact("task-a","code-editor-terminal:task:x:y","running",123,None,"")
+            with (
+                patch.object(terminal_backend,"launch_task_terminal_tab",launch),
+                patch.object(terminal_shell_facts,"get_terminal_shell_fact",return_value=fact),
+                patch.object(run_profile_surfaces,"get_terminal_shell_fact",return_value=fact),
+                patch.object(notifications,"emit_ui_ipc_rpc_notification",reveal),
+                patch.object(runner_profiles_backend,"register_run_target_routes",routes),
+                patch.object(runner_profiles_backend,"wait_for_run_profile_url",probe),
+                patch.object(runner_profiles_backend,"open_run_profile_surface",surface),
+                patch.object(runner_profiles_backend,"release_task_preview",cleanup),
+                patch.object(runner_profiles_backend,"stop_runner_profile_shell",stop),
+                patch.object(run_profile_surfaces,"_task_preview_ids",set()),
+            ):
+                response = await runner_profiles_backend.handle_runner_profile_run_request(match,source_name="client-a")
+                self.assertTrue(response["ok"])
+                self.assertEqual(routes.await_args.kwargs["additional_ports"],match.profile.additional_ports)
+                self.assertEqual(surface.await_args.kwargs["run_target_route"],routes.return_value)
+                probe.side_effect = TimeoutError("not ready")
+                response = await runner_profiles_backend.handle_runner_profile_run_request(match,source_name="client-a")
+                self.assertFalse(response["ok"])
+                self.assertIn("not ready", str(response["error"]))
+                cleanup.assert_awaited_once()
+                stop.assert_not_awaited()
+
+    async def test_late_exit_cannot_close_next_task_preview(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            match = self._match(Path(tmp))
+            profile = replace(match.profile, runner="terminalTask", dev_tools=True)
+            with patch.object(run_profile_surfaces,"handle_ui_sidebar_window_create_request",AsyncMock(return_value={})) as create:
+                slots = {}
+                for sid in ("old","new"):
+                    await run_profile_surfaces.open_run_profile_surface(project_root=tmp, profile=profile,
+                        shell_id=sid,shell_label="shared-label", url=profile.sidebar_url,title="t",label="t",source_name="test")
+                    payload = create.await_args.args[0]
+                    normalized = sidebar_window_state._normalize_run_profile_surface(
+                        payload["runProfileSurface"], canonical_url=profile.sidebar_url)
+                    self.assertEqual(normalized["runner"], "terminalTask")
+                    self.assertEqual(normalized["shellId"], sid)
+                    slots[payload["host_id"]] = payload
+                self.assertEqual(len(slots),2)
+            with patch.object(run_profile_surfaces,"_sidebar_slots",return_value=slots), patch.object(
+                    run_profile_surfaces,"handle_ui_sidebar_window_close_request",AsyncMock()) as close:
+                count = await run_profile_surfaces.close_run_profile_surface_for_shell(shell_id="old",shell_label="shared-label",source="exit")
+                self.assertEqual(count,1)
+                self.assertTrue(close.await_args.args[0]["host_id"].endswith(":old"))
+
     def _match(self, root: Path) -> runner_profiles.RunProfileMatch:
         active = root / "src" / "main.ts"
         active.parent.mkdir(parents=True, exist_ok=True)
@@ -1825,18 +1887,18 @@ class RunProfileRefinementContractTests(unittest.IsolatedAsyncioTestCase):
             "args",
             "cwd",
             "env",
+            "sidebarUrl",
         ):
             self.assertEqual(by_key[key]["visibleWhen"], {"field": "runner", "notEquals": "pagePreview"})
         for key in (
-            "sidebarUrl",
             "port",
             "additionalPorts",
             "devRuntime",
-            "runningBehavior",
         ):
             self.assertEqual(
                 by_key[key]["visibleWhen"],
-                {"field": "runner", "in": ["custom", "node", "python"]},
+                {"field":"runner", "in":["custom","node","python"],
+                 "or":{"field":"runner","equals":"terminalTask","and":{"field":"sidebarUrl","nonempty":True}}},
             )
         self.assertEqual(by_key["afterRun"]["defaultValue"], "closeOnSuccess")
         self.assertEqual(by_key["customShell"]["visibleWhen"], {

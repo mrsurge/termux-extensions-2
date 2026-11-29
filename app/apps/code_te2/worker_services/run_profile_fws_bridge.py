@@ -21,8 +21,11 @@ from ..run_profile_shell_facts import (
 from ..run_profile_surfaces import (
     close_run_profile_surface_for_shell,
     reconcile_run_profile_surfaces,
+    release_task_preview,
 )
 from ..terminal_shell_facts import (
+    get_terminal_shell_fact,
+    live_task_terminal_ids,
     notify_terminal_facts_changed,
     record_terminal_shell_fact,
     remove_terminal_shell_fact,
@@ -267,7 +270,7 @@ async def _open_dashboard_snapshot(reconnect_shell_id: str = "") -> None:
                 and _terminal_log_stream_ready
             ):
                 await reconnect_handler(reconnect_shell_id)
-        _ = await reconcile_run_profile_surfaces(set(_relevant_shell_labels))
+        _ = await reconcile_run_profile_surfaces(set(_relevant_shell_labels) | live_task_terminal_ids())
         _ = await refresh_run_profile_state(
             source="fws_snapshot",
             reconcile_stale_route=True,
@@ -319,8 +322,11 @@ async def _on_notification(payload: object) -> None:
         remove_handler = _terminal_log_remove_handler
         if shell_id and remove_handler is not None:
             await remove_handler(shell_id)
+        removed_fact = get_terminal_shell_fact(shell_id)
         if remove_terminal_shell_fact(shell_id):
             await notify_terminal_facts_changed()
+        if removed_fact and removed_fact.label.startswith("code-editor-terminal:task:"):
+            await release_task_preview(shell_id, source=method)
         label = (
             _relevant_shell_labels.pop(shell_id, "")
             or run_profile_shell_label_for_id(shell_id)
@@ -335,6 +341,8 @@ async def _on_notification(payload: object) -> None:
         shell_id = _text(shell.get("id"))
         if record_terminal_shell_fact(shell):
             await notify_terminal_facts_changed()
+        if method == "fws.shell.exited" and _text(shell.get("label")).startswith("code-editor-terminal:task:"):
+            await release_task_preview(shell_id, source=method)
         label = (
             _text(shell.get("label"))
             or _relevant_shell_labels.get(shell_id, "")

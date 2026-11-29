@@ -1682,6 +1682,8 @@ export default async function initFileEditor(rootEl: HTMLElement, api: HostApi, 
   });
   window.addEventListener('code-te2:terminal-open', (event) => {
     const detail: unknown = (event as CustomEvent<unknown>).detail;
+    if (detail && typeof detail === 'object' && 'taskPreview' in detail && detail.taskPreview === true && 'project_path' in detail
+        && typeof detail.project_path === 'string' && detail.project_path !== sessionTelemetry.activeProjectPath()) return;
     const requestedShell = detail && typeof detail === 'object' && 'shell_id' in detail
       && typeof detail.shell_id === 'string' ? detail.shell_id : undefined;
     void Promise.resolve(terminal.open(requestedShell)).catch((error: unknown) => {

@@ -31,6 +31,9 @@ from ..run_profile_state import (
     run_profile_request_context,
 )
 from ..run_profile_surfaces import (
+    begin_task_preview,
+    release_task_preview,
+    require_live_task,
     cancel_run_profile_url_readiness,
     close_run_profile_surface,
     open_run_profile_surface,
@@ -93,6 +96,39 @@ async def handle_runner_profile_run_request(
     if profile.runner == "terminalTask":
         from ..terminal_backend import launch_task_terminal_tab
         result = await launch_task_terminal_tab(match, custom_shell=profile.custom_shell, after_run=profile.after_run)
+        if profile.sidebar_url:
+            from ..ui_ipc.notifications import emit_ui_ipc_rpc_notification
+            from ..ui_ipc.rpc_contract import UI_IPC_RPC_NOTIFICATION_TERMINAL_OPEN
+            from ..terminal_shell_facts import get_terminal_shell_fact
+            sid = str(result["shell_id"])
+            await emit_ui_ipc_rpc_notification(UI_IPC_RPC_NOTIFICATION_TERMINAL_OPEN, {**result, "taskPreview": True},
+                                               client_instance_id=source_name)
+            try:
+                require_live_task(sid)
+                fact = get_terminal_shell_fact(sid)
+                if fact is None:
+                    raise ValueError("Task is no longer running")
+                begin_task_preview(sid)
+                route = await register_run_target_routes(
+                    owner_id="terminal-task:" + sid, shell_id=sid, primary_port=profile.port,
+                    primary_url=profile.sidebar_url, additional_ports=profile.additional_ports,
+                ) if profile.port is not None else None
+                await wait_for_run_profile_url(project_root=match.project_root, profile_id=profile.profile_id,
+                                               shell_id=sid, url=profile.sidebar_url, terminal_task=True)
+                require_live_task(sid)
+                await open_run_profile_surface(project_root=match.project_root, profile=profile,
+                                               shell_id=sid, shell_label=fact.label, url=profile.sidebar_url,
+                                               title=f"Run {profile.profile_id}", label=f"Run {profile.profile_id}",
+                                               source_name=source_name, run_target_route=route)
+                require_live_task(sid)
+            except (Exception, asyncio.CancelledError) as exc:
+                # Registration or slot creation may have completed after the exit event.
+                begin_task_preview(sid)
+                await release_task_preview(sid, source="task_preview_failed")
+                if isinstance(exc, asyncio.CancelledError):
+                    raise
+                return {"ok": False, "error": f"Sidebar preview failed for {profile.profile_id}: {exc}. The preview did not stop the task."}
+            return {"ok": True, "data": {**result, "action": "taskPreview", "message": "Opened task preview"}}
         return {"ok": True, "data": {**result, "action": "taskTerminal",
                                     "message": "Task already running" if result.get("reused") else "Task launched"}}
     if profile.runner == "pagePreview":

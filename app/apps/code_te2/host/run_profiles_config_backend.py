@@ -174,6 +174,8 @@ def _field(
 
 def _run_profile_contract() -> JsonMap:
     managed: JsonMap = {"field": "runner", "in": ["custom", "node", "python"]}
+    task_url: JsonMap = {"field":"runner", "equals":"terminalTask", "and":{"field":"sidebarUrl","nonempty":True}}
+    preview_options: JsonMap = {**managed, "or":task_url}
     fields: list[object] = [
         _field("profileId", "Profile ID", "text", required=True, placeholder="page-preview"),
         _field(
@@ -224,7 +226,7 @@ def _run_profile_contract() -> JsonMap:
                 "Expose this profile's Sidebar URL as a selectable GeckoView "
                 "Inspector target."
             ),
-            visible_when={"field":"runner","notEquals":"terminalTask"},
+            visible_when={"field":"runner","notEquals":"terminalTask","or":task_url},
         ),
         _field(
             "exec",
@@ -274,7 +276,7 @@ def _run_profile_contract() -> JsonMap:
             "text",
             description="Optional URL opened in a sidebar slot. Page Preview defaults to port 3000.",
             placeholder=DEFAULT_PAGE_PREVIEW_URL,
-            visible_when=managed,
+            visible_when={"field":"runner","notEquals":"pagePreview"},
         ),
         _field(
             "port",
@@ -286,7 +288,7 @@ def _run_profile_contract() -> JsonMap:
                 "Not used by Page Preview."
             ),
             placeholder="3000",
-            visible_when=managed,
+            visible_when=preview_options,
         ),
         _field(
             "additionalPorts",
@@ -301,7 +303,7 @@ def _run_profile_contract() -> JsonMap:
             placeholder="5173",
             secondary_placeholder="Vite / HMR",
             max_items=8,
-            visible_when=managed,
+            visible_when=preview_options,
         ),
         _field(
             "devRuntime",
@@ -312,7 +314,7 @@ def _run_profile_contract() -> JsonMap:
                 "enable console inspection plus no-cache HTTP handling. Page Preview "
                 "provides this behavior automatically."
             ),
-            visible_when=managed,
+            visible_when=preview_options,
         ),
         _field(
             "runningBehavior",
