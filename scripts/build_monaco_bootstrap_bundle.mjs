@@ -5,6 +5,7 @@ import { preserveRelativeGotoGutter, gateGotoPositionPreview } from './monaco_pr
 import { addProblemMentionAction } from './monaco_problem_mentions.mjs';
 import { markInlayText, paintBlockPastInlay } from './monaco_inlay_cursor_stops.mjs';
 import { preserveMinimapCanvas } from './monaco_minimap_canvas.mjs';
+import { patchLightbulbImeLayout } from './monaco_lightbulb_ime.mjs';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -47,6 +48,9 @@ function pluginResolveMonacoEntryAndContrib() {
   return {
     name: "te2-monaco-bootstrap-alias",
     setup(ctx) {
+      ctx.onLoad({ filter: /[/\\]codeAction[/\\]browser[/\\]codeActionController\.js$/ }, ({ path }) => ({
+        contents: patchLightbulbImeLayout(fs.readFileSync(path, 'utf8')), loader: 'js',
+      }));
       ctx.onLoad({ filter: /[/\\]viewParts[/\\]minimap[/\\]minimap\.js$/ }, ({ path }) => ({
         contents: preserveMinimapCanvas(fs.readFileSync(path, 'utf8')), loader: 'js',
       }));

@@ -955,7 +955,7 @@ Diagnostic Quick Fixes use the direct WBA lane through
 links. WBA retains exact-client/path/version provider-cache receipts; only quickfix
 kinds are projected. Monaco's registered provider uses its existing marker-hover
 and action UI without awaiting actions in ordinary hover text. The single-use
-`te2.quickFix.apply` gateway validates model instance/version/generation and the
+`te2.quickFix.apply.<runtime-id>` gateway validates model instance/version/generation and the
 whole resolved action before current-file executeEdits (normal undo/draft path)
 or admitted command-only execution. Multi-file/resource/notebook, snippet/EOL,
 overlapping and mixed edit+command actions are rejected, not partially applied.

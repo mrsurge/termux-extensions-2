@@ -182878,6 +182878,17 @@ LightBulbWidget = LightBulbWidget_1 = __decorate54([
 ], LightBulbWidget);
 
 // app/static/vendor/monaco-editor-core/esm/vs/editor/contrib/codeAction/browser/codeActionController.js
+var imeActionLists = /* @__PURE__ */ new WeakMap();
+function imeLightbulbGuard(owner, fromImeHandoff, now) {
+  const input = owner?.ownerDocument.activeElement;
+  if (!fromImeHandoff || !input?.matches("textarea.inputarea.android-ime-input") || !owner.contains(input)) return null;
+  return { owner, until: now + 750 };
+}
+function preserveImeActionList(guard, before, after2, now) {
+  if (!guard || now > guard.until || before.width !== after2.width || before.height === after2.height) return false;
+  const widget = guard.owner.ownerDocument.activeElement?.closest(".action-widget");
+  return !!widget && guard.owner.contains(widget);
+}
 var __decorate55 = function(decorators, target, key, desc) {
   var c = arguments.length, r = c < 3 ? target : desc === null ? desc = Object.getOwnPropertyDescriptor(target, key) : desc, d;
   if (typeof Reflect === "object" && typeof Reflect.decorate === "function") r = Reflect.decorate(decorators, target, key, desc);
@@ -182922,7 +182933,14 @@ var CodeActionController = class CodeActionController2 extends Disposable {
       return widget;
     });
     this._resolver = instantiationService.createInstance(CodeActionKeybindingResolver);
-    this._register(this._editor.onDidLayoutChange(() => this._actionWidgetService.hide()));
+    let lastLayout = this._editor.getLayoutInfo();
+    this._register(this._editor.onDidLayoutChange((layout2) => {
+      const previous = lastLayout;
+      lastLayout = layout2;
+      if (!preserveImeActionList(imeActionLists.get(this._actionWidgetService), previous, layout2, performance.now())) {
+        this._actionWidgetService.hide();
+      }
+    }));
   }
   dispose() {
     this._disposed = true;
@@ -182943,7 +182961,7 @@ var CodeActionController = class CodeActionController2 extends Disposable {
     await this.showCodeActionList(actions, at, { includeDisabledActions: false, fromLightbulb: true });
   }
   showCodeActions(_trigger, actions, at) {
-    return this.showCodeActionList(actions, at, { includeDisabledActions: false, fromLightbulb: false });
+    return this.showCodeActionList(actions, at, { includeDisabledActions: false, fromLightbulb: false, fromQuickFixHover: _trigger.triggerAction === CodeActionTriggerSource.QuickFixHover });
   }
   manualTriggerAtCurrentPosition(notAvailableMessage, triggerAction, filter, autoApply) {
     if (!this._editor.hasModel()) {
@@ -183065,6 +183083,7 @@ var CodeActionController = class CodeActionController2 extends Disposable {
     if (!actionsToShow.length) {
       return;
     }
+    const imeGuard = imeLightbulbGuard(editorDom, options2.fromLightbulb || options2.fromQuickFixHover, performance.now());
     const anchor = Position.isIPosition(at) ? this.toCoords(at) : at;
     const delegate = {
       onSelect: async (action, preview) => {
@@ -183079,6 +183098,7 @@ var CodeActionController = class CodeActionController2 extends Disposable {
         currentDecorations.clear();
       },
       onHide: (didCancel) => {
+        if (imeGuard && imeActionLists.get(this._actionWidgetService) === imeGuard) imeActionLists.delete(this._actionWidgetService);
         this._editor?.focus();
         currentDecorations.clear();
       },
@@ -183123,6 +183143,8 @@ var CodeActionController = class CodeActionController2 extends Disposable {
         }
       }
     };
+    if (imeGuard) imeActionLists.set(this._actionWidgetService, imeGuard);
+    else imeActionLists.delete(this._actionWidgetService);
     this._actionWidgetService.show("codeActionWidget", true, toMenuItems(actionsToShow, this._shouldShowHeaders(), this._resolver.getResolver()), delegate, anchor, editorDom, this._getActionBarActions(actions, at, options2));
   }
   toCoords(position) {

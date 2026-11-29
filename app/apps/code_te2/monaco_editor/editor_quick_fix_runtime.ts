@@ -1,4 +1,5 @@
 import { isUnknownArray } from '../src/rpc/value-types.ts';
+import { generateUuid } from '../main_page/frontend/uuid.ts';
 import type * as Monaco from '../../../static/vendor/monaco-editor-core/esm/vs/editor/editor.api';
 
 type Context = {uri:string; path:string; languageId:string; version:number};
@@ -13,7 +14,6 @@ interface Deps {
   notify(message:string): void;
 }
 const record = (v:unknown): v is Record<string,unknown> => !!v && typeof v === 'object' && !isUnknownArray(v);
-const GATEWAY = 'te2.quickFix.apply';
 interface Target {raw:Record<string,unknown>; context:Context; generation:number; model:Monaco.editor.ITextModel; disposed:boolean; resolved?:Record<string,unknown>}
 
 /** Whole-action validation: never salvage one file from a workspace edit. */
@@ -48,6 +48,8 @@ export function quickFixEdits(action:Record<string,unknown>, context:Context, mo
 }
 
 export function createEditorQuickFixRuntime(deps:Deps) {
+  // Monaco's command registry is shared; action tokens and disposal are local.
+  const gateway = 'te2.quickFix.apply.' + generateUuid();
   let sequence=0, epoch=0;
   const targets=new Map<string,Target>();
   const releases=new Map<string,Context>();
@@ -73,7 +75,7 @@ export function createEditorQuickFixRuntime(deps:Deps) {
     if (!releases.delete(id)) return;
     void deps.call('vscode.codeActions.release',{...params(ctx),listId:id}).catch(()=>{});
   }
-  const command=deps.monaco.editor.registerCommand(GATEWAY,async (_accessor: unknown,token:unknown)=>{
+  const command=deps.monaco.editor.registerCommand(gateway,async (_accessor: unknown,token:unknown)=>{
     const target=typeof token==='string' ? targets.get(token) : undefined;
     if (!target || !current(target)) throw Error('Quick Fix is stale; request it again');
     let applyingList:string|null=null;
@@ -118,7 +120,7 @@ export function createEditorQuickFixRuntime(deps:Deps) {
         let disabled=typeof raw.disabled==='string' ? raw.disabled : undefined;
         try {if(raw.edit!==undefined || raw.command!==undefined || raw.disabled)quickFixEdits(raw,ctx,model);} catch(error){disabled=String(error instanceof Error ? error.message : error);}
         actions.push({title:raw.title,kind:String(raw.kind || 'quickfix'),isPreferred:raw.isPreferred===true,disabled,
-          command:{id:GATEWAY,title:raw.title,arguments:[key]}});
+          command:{id:gateway,title:raw.title,arguments:[key]}});
       }
       if (!actions.length) for (const id of lists) release(id,ctx);
       while(targets.size>512) {const key=targets.keys().next().value!; const target=targets.get(key)!;target.disposed=true;targets.delete(key);}

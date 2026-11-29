@@ -82,8 +82,8 @@ test('late provider results after a WBA session reset are not retained',async()=
   const pending=f.service.call('provide',params);f.service.reset();resume();
   assert.deepEqual(await pending,{actions:[]});
 });
-function frontend(){
-  let provider,handler,generation=1,current={...ctx},text='abc',version=3,disposed=0;
+function frontend(commands=new Map()){
+  let provider,generation=1,current={...ctx},text='abc',version=3,disposed=0;
   const changes=new Set();
   const calls=[],notifications=[],undo=[];
   const model={uri:{toString:()=>ctx.uri},getVersionId:()=>version,getValue:()=>text,
@@ -91,15 +91,28 @@ function frontend(){
     validateRange:r=>r,getOffsetAt:p=>p.column-1};
   const editor={getModel:()=>model,getOption:()=>false,pushUndoStop:()=>undo.push('stop'),executeEdits:(_source,edits)=>{for(const e of edits)text=e.text+text.slice(e.range.endColumn-1);version++;current={...current,version};for(const changed of changes)changed();return true;}};
   let response={actions:[{title:'Fix',kind:'quickfix',listId:'list',actionIndex:0,edit:{edits:[edit()]}}]},resolved={title:'Fix',kind:'quickfix',edit:{edits:[edit()]}};
-  const runtime=createEditorQuickFixRuntime({monaco:{editor:{EditorOption:{readOnly:1},registerCommand:(id,fn)=>{assert.equal(id,'te2.quickFix.apply');handler=fn;return{dispose(){}};}},
+  const runtime=createEditorQuickFixRuntime({monaco:{editor:{EditorOption:{readOnly:1},registerCommand:(id,fn)=>{commands.set(id,fn);return{dispose(){commands.delete(id);}};}},
     languages:{registerCodeActionProvider:(selector,p,metadata)=>{assert.equal(selector,'*');assert.deepEqual(metadata,{providedCodeActionKinds:['quickfix']});provider=p;return{dispose(){disposed++;}};}}},
     getContext:()=>current,getEditor:()=>editor,getGeneration:()=>generation,getClient:()=>params.clientInstanceId,isEnabled:()=>true,
     call:async(method,p)=>{calls.push({method,p});if(method.endsWith('.provide'))return response;if(method.endsWith('.resolve'))return{action:resolved};return{ok:true};},notify:message=>notifications.push(message)});
   return {runtime,calls,notifications,undo,model,getProvider:()=>provider,getText:()=>text,getDisposed:()=>disposed,
     provide:(context={markers:[{}],trigger:1},token={isCancellationRequested:false})=>provider.provideCodeActions(model,range,context,token),
-    execute:action=>handler(null,action.command.arguments[0]),change(){version++;current={...current,version};for(const changed of changes)changed();},disconnect(){generation++;runtime.reset();},
+    execute:action=>commands.get(action.command.id)(null,...action.command.arguments),change(){version++;current={...current,version};for(const changed of changes)changed();},disconnect(){generation++;runtime.reset();},
     setResolved:value=>resolved=value,setResponse:value=>response=value};
 }
+test('two runtimes sharing Monaco dispatch identical local tokens to their own editors',async()=>{
+  const commands=new Map(),a=frontend(commands),b=frontend(commands);
+  const [first,second]=await Promise.all([a.provide(),b.provide()]);
+  const x=first.actions[0],y=second.actions[0];
+  assert.deepEqual(x.command.arguments,y.command.arguments);
+  assert.notEqual(x.command.id,y.command.id);
+  await a.execute(x);
+  assert.deepEqual([a.getText(),b.getText()],['fixedbc','abc']);
+  a.runtime.dispose();
+  assert.ok(!commands.has(x.command.id));
+  await b.execute(y);assert.equal(b.getText(),'fixedbc');
+  b.runtime.dispose();assert.equal(commands.size,0);
+});
 test('current-document quick fix applies via editor undo/draft path and cannot replay',async()=>{
   const f=frontend(),list=await f.provide();
   assert.equal(list.actions.length,1);assert.equal(f.calls.length,1);
