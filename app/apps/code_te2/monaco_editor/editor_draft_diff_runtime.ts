@@ -390,7 +390,7 @@ export function applyDraftDiffDecorations(
           if (showDraftInsertions) {
             decorations.push({
               range: new monacoRef.Range(lineNumber, 1, lineNumber, 1),
-              options: { isWholeLine: true, className: 'te2-draft-add-line' },
+              options: { isWholeLine: true, className: 'te2-draft-add-line', linesDecorationsClassName: 'te2-draft-add-marker' },
             });
           }
           newLine += 1;

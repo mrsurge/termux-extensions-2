@@ -843,10 +843,14 @@ deferred shell-execution section is carried from .356, not the entire old plan.
 - [x] Backend task PTY launch entry and project/profile repeat-Play arbitration.
   Adapter test covers concurrent Play; local PTY test covers immediate nonzero
   exit and projecting the last bytes from a log. Not an end-to-end drawer test.
-- [ ] Connect launch to Play and drawer membership, retain completed task output,
-  and restore the previous tab only for a client still viewing the closing task.
-- [ ] Expose Run in editor terminal, custom shell and After run in the form;
-  validate Play, save consent, literal substitutions and multi-client focus end to end.
+- [x] Wire raw `terminalTask` profiles through Play to a caller-local drawer
+  reveal. Keep task membership separate from interactive selection; present
+  retained exits from their FWS log rather than attaching another PTY.
+- [ ] Live-check final output on fast exits, repeat Play, and conditional tab
+  restoration when another client or the invoking client has switched views.
+- [x] Expose Run in editor terminal, conditional custom shell and After run
+  in the existing Run Profiles form; hide managed-process and preview controls.
+- [ ] Live validate form → Play, save consent, literal substitutions and multi-client focus end to end.
 - [→] Broader sharing and palette scope moved to the .358 plan.
 - [ ] Audit existing package/archive/picker/launcher integration; approve the
   install UX and package-validation/atomic-install/registry-refresh contract.

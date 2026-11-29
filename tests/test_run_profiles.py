@@ -52,6 +52,20 @@ class _FakeHistoryStore:
 
 
 class RunProfileContractTests(unittest.TestCase):
+    def test_terminal_task_defaults_and_custom_shell(self) -> None:
+        raw: dict[str, object] = {"profileId":"build", "runner":"terminalTask",
+                                  "include":["*.c"], "exec":"cc", "args":["%f"]}
+        cfg: dict[str, object] = {"version":1,"profiles":[raw]}
+        profile = runner_profiles._profiles_from_config(cfg)[0]
+        self.assertEqual(profile.after_run, "closeOnSuccess")
+        self.assertIsNone(profile.custom_shell)
+        raw.update(useCustomShell=True, customShell="bash -i", afterRun="keepOutput")
+        profile = runner_profiles._profiles_from_config(cfg)[0]
+        self.assertEqual((profile.custom_shell, profile.after_run), ("bash -i", "keepOutput"))
+        raw["afterRun"] = "sometimes"
+        with self.assertRaisesRegex(ValueError, "afterRun"):
+            runner_profiles.parse_run_profiles_config(cfg)
+
     def test_legacy_profile_defaults_to_included_with_warning(self) -> None:
         with tempfile.TemporaryDirectory() as temp_dir:
             root = Path(temp_dir)
@@ -1811,6 +1825,9 @@ class RunProfileRefinementContractTests(unittest.IsolatedAsyncioTestCase):
             "args",
             "cwd",
             "env",
+        ):
+            self.assertEqual(by_key[key]["visibleWhen"], {"field": "runner", "notEquals": "pagePreview"})
+        for key in (
             "sidebarUrl",
             "port",
             "additionalPorts",
@@ -1819,8 +1836,11 @@ class RunProfileRefinementContractTests(unittest.IsolatedAsyncioTestCase):
         ):
             self.assertEqual(
                 by_key[key]["visibleWhen"],
-                {"field": "runner", "notEquals": "pagePreview"},
+                {"field": "runner", "in": ["custom", "node", "python"]},
             )
+        self.assertEqual(by_key["afterRun"]["defaultValue"], "closeOnSuccess")
+        self.assertEqual(by_key["customShell"]["visibleWhen"], {
+            "field":"runner","equals":"terminalTask","and":{"field":"useCustomShell","equals":True}})
 
     def test_page_preview_ignores_incompatible_raw_keys(self) -> None:
         raw_profile: dict[str, object] = {

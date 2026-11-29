@@ -37,6 +37,8 @@ class TerminalServiceTests(unittest.IsolatedAsyncioTestCase):
     async def test_shell_projection_hides_dead_and_unknown_without_pruning(self) -> None:
         from app.apps.code_te2.terminal_shell_facts import TerminalShellFact
         class Sidecar:
+            def terminal_task_tabs(self) -> dict[str, dict[str, object]]:
+                return {}
             def get_terminal_shell_ids(self) -> list[str]:
                 return ["live", "dead", "unknown"]
             def get_active_terminal_shell_id(self) -> str:

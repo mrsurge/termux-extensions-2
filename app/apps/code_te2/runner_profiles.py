@@ -9,18 +9,19 @@ import re
 from threading import RLock
 from typing import Literal, cast
 from urllib.parse import urlsplit
+from .task_terminal_launch import AfterRun
 
 # Project-local run profiles are the backend authority for the play button.
 # This resolver owns include matches and conflict rejection before any shell
 # execution happens.
 JsonObject = dict[str, object]
-RunnerName = Literal["pagePreview", "node", "python", "custom"]
+RunnerName = Literal["pagePreview", "node", "python", "custom", "terminalTask"]
 RunningBehavior = Literal["just save", "relaunch"]
 DraftSaveMode = Literal["included", "opened", "all", "none"]
 
 CONFIG_DIR_NAME = ".code_te2"
 CONFIG_FILE_NAME = "run_profiles.json"
-KNOWN_RUNNERS: frozenset[str] = frozenset({"pagePreview", "node", "python", "custom"})
+KNOWN_RUNNERS: frozenset[str] = frozenset({"pagePreview", "node", "python", "custom", "terminalTask"})
 KNOWN_RUNNING_BEHAVIORS: frozenset[str] = frozenset({"just save", "relaunch"})
 KNOWN_DRAFT_SAVE_MODES: frozenset[str] = frozenset(
     {"included", "opened", "all", "none"}
@@ -56,6 +57,8 @@ class RunProfile:
     dev_runtime: bool = False
     port: int | None = None
     additional_ports: tuple[RunProfileAdditionalPort, ...] = ()
+    after_run: AfterRun = "closeOnSuccess"
+    custom_shell: str | None = None
 
 
 @dataclass(frozen=True)
@@ -339,7 +342,7 @@ def _profile_from_json(data: JsonObject, *, index: int) -> RunProfile:
     if not include:
         raise ValueError(f"Run profile {profile_id} must define include paths")
 
-    if runner == "pagePreview":
+    if runner in ("pagePreview", "terminalTask"):
         running_behavior_value = "just save"
     else:
         running_behavior_value = _text(
@@ -380,6 +383,19 @@ def _profile_from_json(data: JsonObject, *, index: int) -> RunProfile:
         cwd = ""
         args: tuple[str, ...] = ()
         env: dict[str, str] = {}
+    elif runner == "terminalTask":
+        # Switching from a managed runner can leave hidden preview keys in raw JSON.
+        # Task terminals neither validate nor publish those services.
+        dev_tools = dev_runtime = False
+        sidebar_url = ""
+        port = None
+        additional_ports = ()
+        exec_command = _text(data.get("exec"))
+        if not exec_command:
+            raise ValueError(f"Run profile {profile_id} must define exec")
+        cwd = _text(data.get("cwd"))
+        args = _string_tuple(data.get("args"))
+        env = _env_map(data.get("env"), profile_id=profile_id)
     else:
         dev_runtime = _bool_setting(
             data.get("devRuntime", data.get("dev_runtime")),
@@ -407,7 +423,20 @@ def _profile_from_json(data: JsonObject, *, index: int) -> RunProfile:
         args = _string_tuple(data.get("args"))
         env = _env_map(data.get("env"), profile_id=profile_id)
 
+    after_run: AfterRun = "closeOnSuccess"
+    custom_shell: str | None = None
+    if runner == "terminalTask":
+        policy = data.get("afterRun", "closeOnSuccess")
+        if policy not in ("closeOnSuccess", "keepOutput", "alwaysClose"):
+            raise ValueError(f"Invalid afterRun for {profile_id}")
+        after_run = policy
+        if _bool_setting(data.get("useCustomShell"), default=False, field_name="useCustomShell"):
+            custom_shell = _text(data.get("customShell"))
+            if not custom_shell:
+                raise ValueError(f"Custom shell required for {profile_id}")
     return RunProfile(
+        after_run=after_run,
+        custom_shell=custom_shell,
         profile_id=profile_id,
         runner=runner,
         entry=entry or ("index.html" if runner == "pagePreview" else ""),

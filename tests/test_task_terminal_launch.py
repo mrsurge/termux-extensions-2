@@ -60,3 +60,37 @@ def test_short_task_final_output_survives_process_exit(tmp_path: Path) -> None:
     snapshot = asyncio.run(TerminalScreenProjectionRegistry().checkpoint(
         "short-task", log, columns=80, lines=24))
     assert "last bytes" in snapshot.ansi
+
+
+def test_fast_exit_before_drawer_membership_has_readonly_history(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from unittest.mock import AsyncMock
+    from app.apps.code_te2 import project_sidecar, runner_profiles, runner_profile_shell_manager as manager
+    from app.apps.code_te2 import terminal_backend as drawer, terminal_shell_facts as facts
+    from app.apps.code_te2.native_shells import ShellRecord
+
+    monkeypatch.setattr(project_sidecar, "_sidecar_root", lambda: tmp_path)
+    monkeypatch.setattr(drawer, "_active_terminal_project", lambda: str(tmp_path))
+    profile = runner_profiles._profiles_from_config({"profiles":[{
+        "profileId":"test", "runner":"terminalTask", "exec":"false", "include":["*"],
+    }]})[0]
+    match = runner_profiles.RunProfileMatch(profile, tmp_path, tmp_path / "x", "x")
+    log = tmp_path / "finished.log"
+    log.write_bytes(b"final diagnostic")
+    record = ShellRecord("finished-test", manager.task_terminal_label_prefix(tmp_path)+"test",
+                         123, "running", {}, [], str(log), backend="pty")
+    monkeypatch.setattr(manager, "ensure_task_terminal", AsyncMock(return_value=(record, False)))
+    facts.record_terminal_shell_fact({"id":record.id, "label":record.label, "status":"exited",
+                                      "exit_code":19, "stdout_log":str(log)})
+    try:
+        result = asyncio.run(drawer.launch_task_terminal_tab(match, custom_shell=None, after_run="closeOnSuccess"))
+        assert result["shell_id"] == record.id
+        sidecar = project_sidecar.ProjectSidecar(str(tmp_path))
+        assert not sidecar.get_terminal_shell_ids()
+        assert record.id in sidecar.terminal_task_tabs()
+        reply = asyncio.run(drawer.TerminalSocketIONamespace("/terminal").on_terminal_request("test", {
+            "id":"history", "method":"task.history", "params":{"shell_id":record.id},
+        }))
+        assert reply["ok"] is True
+        assert "final diagnostic" in str(reply["result"])
+    finally:
+        facts.remove_terminal_shell_fact(record.id)

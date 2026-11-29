@@ -54,6 +54,7 @@ interface TerminalDrawerController {
 
 interface TerminalShell {
   id: string;
+  task?: boolean;
   display_label?: string | null;
   title?: string | null;
   status?: string | null;
@@ -221,6 +222,7 @@ function coerceShell(value: unknown): TerminalShell | null {
   if (!id) return null;
   return {
     id,
+    task: value.task === true,
     display_label: typeof value.display_label === 'string' ? value.display_label : null,
     title: typeof value.title === 'string' ? value.title : null,
     status: typeof value.status === 'string' ? value.status : null,
@@ -258,6 +260,9 @@ export function createTerminalDrawer(options: TerminalDrawerOptions = {}): Termi
   let shellHistoryPrimed = false;
   let bindGeneration = 0;
   let desiredShellId: string | null = 'auto';
+  let previousShellId: string | null = null;
+  let completedTaskId: string | null = null;
+  let taskViewGeneration = 0;
   let socketRegistered = false;
   let pendingOutput: TerminalOutputRecord[] = [];
   let pendingOutputBytes = 0;
@@ -655,13 +660,18 @@ export function createTerminalDrawer(options: TerminalDrawerOptions = {}): Termi
       close.textContent = '✕';
       close.title = 'Close terminal';
 
-      row.appendChild(edit);
+      if (!s.task) row.appendChild(edit);
       row.appendChild(label);
       row.appendChild(close);
 
       // Activate on label/row click (ignore close button clicks).
       row.addEventListener('click', async (ev) => {
         if (ev.target === close) return;
+        if (s.task) {
+          selectTaskShell(s.id);
+          setShellMenuOpen(false);
+          return;
+        }
         try {
           await terminalRequest('shell.activate', { shell_id: s.id });
         } catch (err) {
@@ -674,6 +684,14 @@ export function createTerminalDrawer(options: TerminalDrawerOptions = {}): Termi
       close.addEventListener('click', async (ev) => {
         ev.stopPropagation();
         const closingActive = s.id === activeId;
+        if (s.task) {
+          try {
+            await terminalRequest('shell.remove', { shell_id: s.id });
+            if (desiredShellId === s.id) restoreAfterTask();
+            await refreshShellMenu();
+          } catch (err) { console.warn('Failed to dismiss task terminal:', err); }
+          return;
+        }
         try {
           await terminalRequest('shell.remove', { shell_id: s.id });
         } catch (err) {
@@ -738,7 +756,7 @@ export function createTerminalDrawer(options: TerminalDrawerOptions = {}): Termi
 
   async function refreshShellMenu() {
     const data = await fetchShellList();
-    const activeId = data.active_shell_id || shellId;
+    const activeId = shellId || data.active_shell_id;
     renderShellMenu(data.shells, activeId);
     const activeShell = (data.shells || []).find((s) => s.id === activeId);
     setShellToggleShell(activeShell || null, activeId);
@@ -778,6 +796,8 @@ export function createTerminalDrawer(options: TerminalDrawerOptions = {}): Termi
     rejectPendingTerminalRequests('Terminal drawer disconnected');
 
     // Force fresh history priming on next shell_id message.
+    ++taskViewGeneration;
+    completedTaskId = previousShellId = null;
     shellId = null;
     lastShellId = null;
     shellHistoryPrimed = false;
@@ -1011,10 +1031,24 @@ export function createTerminalDrawer(options: TerminalDrawerOptions = {}): Termi
   }
 
   function hasBoundShell(): boolean {
-    return !!(socketConnected() && shellId && desiredShellId && shellId === desiredShellId);
+    return !!(socketConnected() && shellId && completedTaskId !== shellId && desiredShellId && shellId === desiredShellId);
+  }
+
+  function selectTaskShell(id: string): void {
+    if (id !== shellId) previousShellId = shellId;
+    emitTerminalRegister(id);
+  }
+
+  function restoreAfterTask(): void {
+    const previous = previousShellId;
+    previousShellId = null;
+    if (previous) emitTerminalRegister(previous);
+    else closeAndDisconnect();
   }
 
   function emitTerminalRegister(requestedShellId = 'auto'): void {
+    ++taskViewGeneration;
+    completedTaskId = null;
     touchSelectionDisposable?.cancelGesture?.();
     desiredShellId = String(requestedShellId || 'auto').trim() || 'auto';
     if (!socketConnected()) {
@@ -1063,6 +1097,8 @@ export function createTerminalDrawer(options: TerminalDrawerOptions = {}): Termi
     socket.on('terminal:shell_id', (msg) => {
       const receivedShellId = isRecord(msg) ? optionalString(msg.shell_id) : null;
       if (!receivedShellId) return;
+      if (desiredShellId && desiredShellId !== 'auto' && receivedShellId !== desiredShellId) return;
+      if (completedTaskId === receivedShellId) return;
       const receivedGeneration = isRecord(msg) && typeof msg.bind_generation === 'number'
         ? msg.bind_generation
         : 0;
@@ -1099,7 +1135,7 @@ export function createTerminalDrawer(options: TerminalDrawerOptions = {}): Termi
       const historyGeneration = typeof msg.bind_generation === 'number'
         ? msg.bind_generation
         : 0;
-      if (historyShellId !== shellId || historyGeneration !== bindGeneration) return;
+      if (historyShellId !== shellId || historyGeneration !== bindGeneration || completedTaskId === shellId) return;
       if (msg.ok === false) {
         console.error('Failed to load terminal screen checkpoint:', msg.error || 'unknown error');
         return;
@@ -1123,14 +1159,15 @@ export function createTerminalDrawer(options: TerminalDrawerOptions = {}): Termi
     socket.on('terminal:shell_list', (msg) => {
       try {
         const data = coerceShellListData(msg);
-        renderShellMenu(data.shells, data.active_shell_id || shellId);
-        const activeShellId = data.active_shell_id || shellId;
+        const activeShellId = shellId || data.active_shell_id;
+        renderShellMenu(data.shells, activeShellId);
         const activeShell = data.shells.find((s) => s.id === activeShellId);
         setShellToggleShell(activeShell || null, activeShellId);
       } catch (_) {}
     });
 
     socket.on('terminal:output', (msg) => {
+      if (shellId && completedTaskId === shellId) return;
       if (!term || !isRecord(msg) || optionalString(msg.shell_id) !== shellId) return;
       const record = coerceTerminalOutput(msg);
       if (!record) {
@@ -1149,6 +1186,28 @@ export function createTerminalDrawer(options: TerminalDrawerOptions = {}): Termi
         requestOutputProjectionRebind(
           `expected byte ${appliedOutputOffset}, received ${record.startOffset}`,
         );
+      }
+    });
+
+    socket.on('terminal:task_finished', async msg => {
+      if (!isRecord(msg)) return;
+      const id = optionalString(msg.shell_id);
+      if (!id || desiredShellId !== id || completedTaskId === id) return;
+      completedTaskId = shellId = id;
+      const generation = ++taskViewGeneration;
+      if (msg.retain === false) { restoreAfterTask(); return; }
+      try {
+        const result = await terminalRequest<unknown>('task.history', {
+          shell_id:id, cols:getTerminalCols(), rows:getTerminalRows(),
+        });
+        if (!term || desiredShellId !== id || generation !== taskViewGeneration) return;
+        if (!isRecord(result) || typeof result.checkpoint_ansi !== 'string') throw new Error('Invalid task checkpoint');
+        term.reset();
+        term.write(result.checkpoint_ansi);
+        term.write('\r\n[task exited: '+(typeof msg.exit_code==='number'?msg.exit_code:'unknown')+']\r\n');
+      } catch (err) {
+        if (generation === taskViewGeneration) completedTaskId = null;
+        console.warn('Unable to load completed task output:', err);
       }
     });
 
@@ -1331,6 +1390,7 @@ export function createTerminalDrawer(options: TerminalDrawerOptions = {}): Termi
   /** Open the drawer with the terminal explicitly selected. */
   async function open(requestedShellId?: string): Promise<void> {
     if (requestedShellId) {
+      if (shellId !== requestedShellId) previousShellId = shellId;
       desiredShellId = requestedShellId;
       shellId = requestedShellId;
       shellHistoryPrimed = false;

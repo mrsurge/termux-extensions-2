@@ -1,5 +1,6 @@
 import asyncio
 import unittest
+from unittest.mock import patch
 
 from app.apps.code_te2 import terminal_backend, terminal_shell_facts
 from app.apps.code_te2.worker_services import run_profile_fws_bridge
@@ -11,6 +12,9 @@ class _Sidecar:
 
     def get_terminal_shell_ids(self) -> list[str]:
         return list(self.ids)
+
+    def terminal_task_tabs(self) -> dict[str, dict[str, object]]:
+        return {}
 
     def get_active_terminal_shell_id(self) -> str:
         return "shell-a"
@@ -35,6 +39,24 @@ class _HistoryStore:
 class CodeTe2TerminalFactTests(unittest.IsolatedAsyncioTestCase):
     async def asyncSetUp(self) -> None:
         terminal_shell_facts.replace_terminal_shell_facts([])
+
+    async def test_finished_task_listing_uses_exit_policy_not_pid_or_attach_order(self) -> None:
+        tasks = {"ok": ("closeOnSuccess", 0), "fail": ("closeOnSuccess", 9),
+                 "keep": ("keepOutput", 0), "drop": ("alwaysClose", 19)}
+        sidecar = _Sidecar()
+        for sid, (_, code) in tasks.items():
+            terminal_shell_facts.record_terminal_shell_fact({
+                "id":sid, "label":"code-editor-terminal:task:project:test", "status":"exited",
+                "exit_code":code, "stdout_log":"/unused",
+            })
+        with patch.object(terminal_backend.ProjectSidecar, "load_or_create", return_value=sidecar), patch.object(
+            sidecar, "terminal_task_tabs", return_value={sid:{"after_run": p,"profile":sid} for sid,(p,_) in tasks.items()}
+        ):
+            result = await terminal_backend._build_terminal_shell_list("/project")
+        self.assertEqual(result["shells"], [
+            {"id":"fail","display_label":"fail","task":True,"status":"exited","pid":None,"exit_code":9},
+            {"id":"keep","display_label":"keep","task":True,"status":"exited","pid":None,"exit_code":0},
+        ])
 
     async def test_sidecar_projection_uses_retained_facts_without_manager_scan(self) -> None:
         terminal_shell_facts.record_terminal_shell_fact(

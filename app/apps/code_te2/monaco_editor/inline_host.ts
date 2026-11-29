@@ -1,3 +1,4 @@
+import { bindDraftInsertionStyle } from './draft_insertion_style.ts';
 import { EditorBootOwner, EditorBootAdmissionError } from './editor_boot_owner.ts';
 import { resolveWorkingEditorMount } from './editor_mount.ts';
 import type { MobileEditorRole } from '../src/mobile-input/editor-special-key-bridge.ts';
@@ -246,11 +247,17 @@ const INLINE_EDITOR_HOST_STYLE = `
 .fe-root.layout-mobile > .te2-mobile-special-key-panel .te2-mobile-special-key:focus {
   outline: none;
 }
-[data-te2-working-editor-host] .monaco-editor .te2-draft-add-line,
-[data-te2-working-editor-host] .monaco-editor .te2-draft-add-line.line-insert,
-[data-te2-working-editor-host] .monaco-editor .line-insert.te2-draft-add-line,
-[data-te2-working-editor-host] .monaco-editor .te2-draft-add-line .view-line {
-  background: rgba(56, 139, 253, 0.12) !important;
+[data-te2-working-editor-host]:is([data-draft-insertion-style="line"],[data-draft-insertion-style="both"]) .te2-draft-add-marker::before {
+  content: '';
+  display: block;
+  width: 3px;
+  height: 100%;
+  pointer-events: none;
+  background: repeating-linear-gradient(135deg, #c49b3880 0 2px, transparent 2px 3px);
+}
+[data-te2-working-editor-host]:is([data-draft-insertion-style="highlight"],[data-draft-insertion-style="both"]) .monaco-editor .te2-draft-add-line,
+[data-te2-working-editor-host]:is([data-draft-insertion-style="highlight"],[data-draft-insertion-style="both"]) .monaco-editor .te2-draft-add-line .view-line {
+  background: rgba(56, 138, 253, 0.09) !important;
 }
 [data-te2-working-editor-host] .monaco-editor .te2-draft-del-line { background: rgba(210, 153, 34, 0.09) !important; }
 [data-te2-working-editor-host] .monaco-editor .te2-draft-delete-glyph {
@@ -434,6 +441,7 @@ export async function mountInlineEditorHost(
     window.__te2InlineMonacoApiBase = INLINE_EDITOR_API_BASE;
     markNativeRenderer(editorFrame);
     editorFrame.setAttribute('data-te2-working-editor-host', '');
+    bindDraftInsertionStyle(editorFrame, signal);
     editorFrame.innerHTML = INLINE_EDITOR_MARKUP;
     await ensureInlineEditorAssetsLoaded(options.ensureSocketIoLoaded);
     signal.throwIfAborted();

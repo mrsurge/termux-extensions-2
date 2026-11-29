@@ -173,6 +173,7 @@ def _field(
 
 
 def _run_profile_contract() -> JsonMap:
+    managed: JsonMap = {"field": "runner", "in": ["custom", "node", "python"]}
     fields: list[object] = [
         _field("profileId", "Profile ID", "text", required=True, placeholder="page-preview"),
         _field(
@@ -185,6 +186,7 @@ def _run_profile_contract() -> JsonMap:
                 _option("node", "Node"),
                 _option("python", "Python"),
                 _option("custom", "Custom"),
+                _option("terminalTask", "Run in editor terminal"),
             ],
         ),
         _field(
@@ -222,12 +224,13 @@ def _run_profile_contract() -> JsonMap:
                 "Expose this profile's Sidebar URL as a selectable GeckoView "
                 "Inspector target."
             ),
+            visible_when={"field":"runner","notEquals":"terminalTask"},
         ),
         _field(
             "exec",
             "Exec",
             "text",
-            description="Required for node/python/custom. Ignored for Page Preview.",
+            description="Executable and arguments. In terminal tasks, %f is the invoking file and %d its directory.",
             placeholder="server.js",
             visible_when={"field": "runner", "notEquals": "pagePreview"},
         ),
@@ -271,7 +274,7 @@ def _run_profile_contract() -> JsonMap:
             "text",
             description="Optional URL opened in a sidebar slot. Page Preview defaults to port 3000.",
             placeholder=DEFAULT_PAGE_PREVIEW_URL,
-            visible_when={"field": "runner", "notEquals": "pagePreview"},
+            visible_when=managed,
         ),
         _field(
             "port",
@@ -283,7 +286,7 @@ def _run_profile_contract() -> JsonMap:
                 "Not used by Page Preview."
             ),
             placeholder="3000",
-            visible_when={"field": "runner", "notEquals": "pagePreview"},
+            visible_when=managed,
         ),
         _field(
             "additionalPorts",
@@ -298,7 +301,7 @@ def _run_profile_contract() -> JsonMap:
             placeholder="5173",
             secondary_placeholder="Vite / HMR",
             max_items=8,
-            visible_when={"field": "runner", "notEquals": "pagePreview"},
+            visible_when=managed,
         ),
         _field(
             "devRuntime",
@@ -309,7 +312,7 @@ def _run_profile_contract() -> JsonMap:
                 "enable console inspection plus no-cache HTTP handling. Page Preview "
                 "provides this behavior automatically."
             ),
-            visible_when={"field": "runner", "notEquals": "pagePreview"},
+            visible_when=managed,
         ),
         _field(
             "runningBehavior",
@@ -319,9 +322,17 @@ def _run_profile_contract() -> JsonMap:
                 _option("just save", "Just save"),
                 _option("relaunch", "Relaunch"),
             ],
-            visible_when={"field": "runner", "notEquals": "pagePreview"},
+            visible_when=managed,
         ),
     ]
-    return {
-        "fields": fields,
-    }
+    task: JsonMap = {"field": "runner", "equals": "terminalTask"}
+    fields.extend([
+        _field("afterRun", "After run", "select", options=[
+            _option("closeOnSuccess", "Close on success"), _option("keepOutput", "Keep output open"),
+            _option("alwaysClose", "Always close"),
+        ], visible_when=task) | {"defaultValue":"closeOnSuccess"},
+        _field("useCustomShell", "Use custom shell", "checkbox", visible_when=task),
+        _field("customShell", "Custom shell command", "text", placeholder="bash --rcfile .venv/bin/activate -i",
+               visible_when={**task, "and": {"field":"useCustomShell","equals":True}}),
+    ])
+    return {"fields": fields}

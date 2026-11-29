@@ -223,6 +223,7 @@ class ProjectSidecar:
             "terminal_shell_id": None,
             # Ordered list of terminal framework shell ids for this project.
             "terminal_shell_ids": [],
+            "terminal_task_tabs": {},
             # Currently active terminal framework shell id for this project.
             "active_terminal_shell_id": None,
             # Cap for number of stored terminal shells per project.
@@ -1168,6 +1169,26 @@ class ProjectSidecar:
         """Return ordered terminal shell ids for this project."""
         self._migrate_terminal_legacy()
         return _as_string_list(self._data.get("terminal_shell_ids"))
+
+    def terminal_task_tabs(self) -> dict[str, JsonDict]:
+        return {sid: dict(_as_dict(value)) for sid, value in
+                _as_dict(self._data.get("terminal_task_tabs")).items()}
+
+    def remember_terminal_task(self, shell_id: str, profile: str, after_run: str) -> None:
+        # Task membership must not evict a live interactive terminal or change
+        # the shared active shell (including on a second client's repeat Play).
+        tabs = self.terminal_task_tabs()
+        if shell_id not in tabs:
+            tabs[shell_id] = {"profile": profile, "after_run": after_run}
+            self._data["terminal_task_tabs"] = tabs
+            self.save()
+
+    def forget_terminal_task(self, shell_id: str) -> None:
+        tabs = self.terminal_task_tabs()
+        if shell_id in tabs:
+            del tabs[shell_id]
+            self._data["terminal_task_tabs"] = tabs
+            self.save()
 
     def add_terminal_shell_id(self, shell_id: str, *, activate: bool = True) -> str:
         """Append membership; exact-client creation does not change shared selection."""

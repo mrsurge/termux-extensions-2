@@ -90,6 +90,11 @@ async def handle_runner_profile_run_request(
     source_name: str,
 ) -> JsonMap:
     profile = match.profile
+    if profile.runner == "terminalTask":
+        from ..terminal_backend import launch_task_terminal_tab
+        result = await launch_task_terminal_tab(match, custom_shell=profile.custom_shell, after_run=profile.after_run)
+        return {"ok": True, "data": {**result, "action": "taskTerminal",
+                                    "message": "Task already running" if result.get("reused") else "Task launched"}}
     if profile.runner == "pagePreview":
         preview_shell = await ensure_page_preview_shell(
             project_root=str(match.project_root),

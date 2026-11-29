@@ -6,6 +6,7 @@ interface RunFileResponse extends Record<string, unknown> {
 }
 
 interface RunFileControllerDeps {
+  getActiveProjectPath: () => string | null;
   getCurrentPath: () => string | null;
   requestBackendRunActiveFile: (payload: Record<string, unknown>) => Promise<unknown>;
   requestBackendRunProfileState: (payload: Record<string, unknown>) => Promise<unknown>;
@@ -307,6 +308,10 @@ export function createRunFileController(deps: RunFileControllerDeps) {
       return;
     }
     const data = asRunFileResponse(response.data);
+    if (data.action === 'taskTerminal' && typeof data.shell_id === 'string'
+        && data.project_path === deps.getActiveProjectPath()) {
+      window.dispatchEvent(new CustomEvent('code-te2:terminal-open', {detail:{shell_id:data.shell_id}}));
+    }
     if (isUnknownArray(data.runningProfiles) || isUnknownArray(data.candidates)) {
       applyProjection(data);
     }

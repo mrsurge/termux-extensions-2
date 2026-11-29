@@ -139,7 +139,7 @@ async def ensure_task_terminal(
     and its output log available for the drawer's completion policy.
     """
     root = project_root.resolve()
-    label = f"code-editor-terminal:task:{_project_hash(str(root))}:{_hash_text(profile.profile_id)}"
+    label = task_terminal_label_prefix(root) + _hash_text(profile.profile_id)
     # Share serialization with other requests in this worker. FWS remains the
     # source of live identity, including when the editor worker reconnects.
     async with _spawn_locks.setdefault(label, asyncio.Lock()):
@@ -164,6 +164,10 @@ async def ensure_task_terminal(
             }, label=label, subgroups=[*_terminal_subgroups(str(root)), "task"],
         )
         return record, False
+
+
+def task_terminal_label_prefix(root: Path) -> str:
+    return f"code-editor-terminal:task:{_project_hash(str(root.resolve()))}:"
 
 
 async def runner_profile_shell_state(

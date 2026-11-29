@@ -1,3 +1,4 @@
+import { draftInsertionStyle, setDraftInsertionStyle } from '../../../monaco_editor/draft_insertion_style.ts';
 import { fontLigaturesEnabled, setFontLigatures } from '../../../monaco_editor/font_ligatures.ts';
 import type { EditorViewState } from '../../../main.ts';
 import { settingsRequest, type SettingsRequest, type SettingsNotify, type ExtensionSummary, objectValue, configProperties, type ConfigProperty } from './settings-contracts.ts';
@@ -78,6 +79,16 @@ export function createSettingsBootstrap(deps: Dependencies) {
     },
   });
   if (fontSlot && fontSelect) fontSlot.replaceChildren(fontSelect.element);
+  const draftSlot = deps.els.settingsModal.querySelector<HTMLElement>('#editor-settings-draft-insertion-style');
+  const draftSelect = draftSlot && createCustomSelectControl({ document: draftSlot.ownerDocument, ariaLabel: 'Draft insertion style',
+    value: draftInsertionStyle(), options: ['Line','Highlight','Both','Neither'].map(label=>({label,value:label.toLowerCase()})),
+    onChange(value) {
+      if (typeof value !== 'string') return;
+      try { setDraftInsertionStyle(value); }
+      catch { deps.toast('Could not save draft insertion style on this client'); draftSelect?.setValue(draftInsertionStyle()); }
+    },
+  });
+  if (draftSlot && draftSelect) draftSlot.replaceChildren(draftSelect.element);
   const touchSettings = deps.els.settingsModal.querySelector<HTMLElement>('#editor-touch-selection-settings');
   function touchSelect(selector: string, label: string, save: (enabled: boolean) => void) {
     const slot = touchSettings?.querySelector<HTMLElement>(selector);
@@ -137,6 +148,7 @@ export function createSettingsBootstrap(deps: Dependencies) {
 
   async function refreshEditorSettingsModal() {
     fontSelect?.setValue(fontLigaturesEnabled() ? 'on' : 'off');
+    draftSelect?.setValue(draftInsertionStyle());
     refreshHandleSettings();
     await deps.refreshTerminalDestinationSettings?.();
     return settingsRefreshController.refreshEditorSettingsModal();
