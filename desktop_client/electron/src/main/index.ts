@@ -301,6 +301,11 @@ function onShellHeaderHeight(event: IpcMainEvent, cssHeight: unknown): void {
   resizeAppView();
 }
 
+function syncAppViewCorners(): void {
+  if (process.platform !== "linux" || !mainWindow || !appView) return;
+  appView.setBorderRadius(mainWindow.isMaximized() || mainWindow.isFullScreen() ? 0 : 8);
+}
+
 function resizeAppView(): void {
   appView?.setBounds(appViewBounds());
   secondaryEditorRegistry?.layout();
@@ -967,6 +972,7 @@ async function navigateApp(rawUrl: string): Promise<{ url: string }> {
   appView = createAppView();
   mainWindow?.contentView.addChildView(appView);
   resizeAppView();
+  syncAppViewCorners();
   const opened = appView;
   await opened.webContents.loadURL(target.href);
   if (opened === appView) void androidSession?.appOpened(true).catch(sessionError);
@@ -1267,6 +1273,7 @@ function createMainWindow(): BrowserWindow {
     minWidth: 720,
     minHeight: 480,
     frame: false,
+    roundedCorners: true,
     backgroundColor: "#111315",
     show: false,
     webPreferences: {
@@ -1276,6 +1283,12 @@ function createMainWindow(): BrowserWindow {
       sandbox: true,
     },
   });
+  if (process.platform === "linux") {
+    window.on("maximize", syncAppViewCorners);
+    window.on("unmaximize", syncAppViewCorners);
+    window.on("enter-full-screen", syncAppViewCorners);
+    window.on("leave-full-screen", syncAppViewCorners);
+  }
   window.on("resize", resizeAppView);
   window.on("close", () => {
     closeSurfaceWindows();
