@@ -148,7 +148,15 @@ test('Electron moves its externally owned content between the grid and portrait 
   const f=await fixture({electronLayout:true});try{
     const mount=f.win.document.createElement('section');
     f.container.append(mount);
+    let opens=0;
+    f.controller.attachDrawer({isOpen:()=>opens>0,open(){opens++},close(){}});
+    f.tab.classList.remove('active');
+    f.controller.nativePresentation('docked');
+    assert.equal(f.tab.hidden,false,'restored content makes the tab available');
+    assert.equal(opens,0,'restored content must not flash open a closed drawer');
+    assert.equal(f.tab.classList.contains('active'),false,'restored content must not replace the selected tab');
     f.controller.nativePresentation('docked',true);
+    assert.equal(opens,1,'an explicit reveal still opens the drawer');
     assert.equal(f.tab.hidden,false);
     f.root.classList.replace('layout-mobile','layout-desktop');
     await f.settle(()=>f.container.parentElement.id==='desktop-host');

@@ -590,11 +590,12 @@ export function createMobileSecondaryEditorController(
     collapseDrawer: closeDrawer,
     nativePresentation(mode, reveal = false) {
       if (!options.electronMode) return;
-      const wasPopulated = populated;
       populated = mode === 'docked' || mode === 'collapsed';
       desktopCollapsed = mode === 'collapsed';
       updateVisibility();
-      if (isMobileLayout() && populated && (reveal || !wasPopulated)) {
+      // Restoring native content makes the tab available, but the saved
+      // panel and tab state decide what is visible until an explicit reveal.
+      if (isMobileLayout() && populated && reveal) {
         options.tab?.click();
         void Promise.resolve(drawer?.open()).catch((error: unknown) => options.toast(String(error)));
       } else if (!populated && options.tab?.classList.contains('active')) {
