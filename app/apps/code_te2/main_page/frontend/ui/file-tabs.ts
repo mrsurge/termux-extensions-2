@@ -19,6 +19,7 @@ interface FileTabDecoration {
 }
 
 interface FileTabsControllerDeps {
+  preview?: (path: string, destination: import('./preview-toolbar-intent.ts').PreviewDestination, project: string, generation: number) => Promise<unknown>;
   afterRender?(): void;
   viewport: HTMLElement;
   track: HTMLElement;
@@ -304,19 +305,32 @@ export function createFileTabsController(deps: FileTabsControllerDeps) {
 
   function openContextMenu(entry: RecentFileEntry, clientX: number, clientY: number): void {
     const send = deps.openInOtherWindow;
-    if (disposed || !entry.exists || !send) return;
+    if (disposed || !entry.exists) return;
     closeContextMenu();
     const project = projectPath, generation = projectGeneration;
     const destination = deps.otherWindow ?? 'Second';
-    const items = [
+    const items = send ? [
       {type: 'item' as const, id: 'open', label: `Open in ${destination} Window`, enabled: true},
       {type: 'item' as const, id: 'move', label: `Move to ${destination} Window`, enabled: true},
-    ];
+    ] : [];
+    const bridge: unknown = Reflect.get(window, 'te2Electron');
+    const native = typeof bridge === 'object' && bridge !== null;
+    if (deps.preview && /\.(?:md|markdown|mdown|mkdn|mkd|mdwn|mdtxt|mdtext|workbook)$/i.test(entry.path)) {
+      items.push({type:'item', id:'sidebar', label:'Open Preview in Sidebar', enabled:true});
+      if (native && 'secondaryPanelAction' in bridge) items.push({type:'item', id:'secondary', label:'Open Preview in Second Window', enabled:true});
+      if (native && 'detachSidebarSurface' in bridge) items.push({type:'item', id:'detached', label:'Open Preview in Detached Window', enabled:true});
+    }
+    if (!items.length) return;
     const report = (error: unknown) => deps.onError?.(error instanceof Error ? error.message : String(error));
     const select = async (id: string | null) => {
-      if ((id !== 'open' && id !== 'move') || disposed || project !== projectPath || generation !== projectGeneration
+      if (disposed || project !== projectPath || generation !== projectGeneration
         || !recents.some(candidate => candidate.exists && candidate.path === entry.path)) return;
-      await send(entry.path, id === 'move', project, generation, openRevision);
+      if (id === 'open' || id === 'move') await send?.(entry.path, id === 'move', project, generation, openRevision);
+      else if (id === 'sidebar' || id === 'secondary' || id === 'detached') {
+        await deps.openFile(entry.path, {keyboard:true});
+        if (!disposed && project === projectPath && generation === projectGeneration)
+          await deps.preview?.(entry.path, id, project, generation);
+      }
     };
     if (hasElectronSidebarMenu()) {
       void openElectronMenuAt(clientX, clientY, items).then(select).catch(report);
@@ -530,7 +544,7 @@ export function createFileTabsController(deps: FileTabsControllerDeps) {
         void openEntry(entry);
       });
       tab.addEventListener('contextmenu', (event) => {
-        if (!entry.exists || !deps.openInOtherWindow) return;
+        if (!entry.exists || (!deps.openInOtherWindow && !deps.preview)) return;
         event.preventDefault();
         event.stopPropagation();
         openContextMenu(entry, event.clientX, event.clientY);

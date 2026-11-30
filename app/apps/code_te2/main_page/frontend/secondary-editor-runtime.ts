@@ -626,6 +626,8 @@ export async function bootSecondaryEditorRuntime(
   let replacementPending = false;
   const tabIdentity = options.rendererIdentity ?? getCodeTe2SocketIdentity();
   const tabs = createFileTabsController({
+    preview: (path, destination, projectPath, projectGeneration) => connection.request(
+      UI_IPC_RPC_METHODS.hostFileOpen, {path, destination, projectPath, projectGeneration, tabAction:'markdownPreview'}, 40_000),
     afterRender: () => panels?.syncTabs(),
     viewport: tabViewport,
     track: tabTrack,

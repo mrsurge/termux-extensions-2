@@ -1148,6 +1148,8 @@ export default async function initFileEditor(rootEl: HTMLElement, api: HostApi, 
 
   installFileTabStyles();
   const fileTabsController = createFileTabsController({
+    preview: (path, destination, projectPath, projectGeneration) => uiIpcConnections.requestUiIpc(
+      UI_IPC_RPC_METHODS.hostFileOpen, {path, destination, projectPath, projectGeneration, tabAction:'markdownPreview'}, 40_000),
     viewport: fileTabsViewport,
     track: fileTabsTrack,
     isActive: () => isEditorInputOwner(editorFrameEl),

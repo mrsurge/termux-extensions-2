@@ -3,6 +3,7 @@ import {
   type SidebarIpcRpcNotificationMethod,
 } from '../../src/sidebar_ipc/rpc_contract.ts';
 import { createExplorerUiHelpers } from '../../src/explorer/chrome/ui-helpers.ts';
+import { PREVIEW_TOOLBAR_REVEAL } from './ui/preview-toolbar-intent.ts';
 
 export interface HostSidebarRuntimeDeps {
   drawerEl: HTMLElement;
@@ -121,6 +122,10 @@ export function createHostSidebarRuntime(deps: HostSidebarRuntimeDeps): HostSide
       closeDrawer();
     });
     window.addEventListener('code-te2:sidebar-event', handleSidebarEvent);
+    document.getElementById('fe-extension-editor-actions')?.addEventListener(PREVIEW_TOOLBAR_REVEAL, () => {
+      explorerUi.closeDrawerIfMobile();
+      if (!isOpen(deps.drawerEl)) openDrawer();
+    });
   }
 
   return {

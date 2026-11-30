@@ -396,6 +396,15 @@ same presentation only when the destination changes; otherwise reveal/focus it.
 Trace repeat-open `ERR_FAILED (-2) loading 'about:blank'` and verify no duplicate
 panel, navigation, or lost preview state. Do not introduce pinned previews.
 
+### Editor focus colors and tab motion
+
+After Markdown preview destinations are complete, distinguish focused and
+blurred main/second editor panes and their selected tabs. Keep inactive tabs
+distinct from a selected tab in an unfocused pane; do not change file ownership
+or move focus to achieve the styling. Add subtle animations for opening a tab
+and switching the active tab in either editor. Respect reduced motion, and
+avoid replaying an opening animation on reload or background state updates.
+
 ### Third-party second-root app package installation UX
 
 Second-root discovery, manifests, shellspec/lifecycle and registry refresh

@@ -196,7 +196,7 @@ interface ElectronSidebarSurfaceEvent {
 }
 
 interface ElectronSidebarSurfaceBridge {
-  secondaryPanelAction?(action: 'transfer' | 'return', surfaceId: string, presentationId: string): Promise<void>;
+  secondaryPanelAction?(action: 'transfer' | 'return' | 'select', surfaceId: string, presentationId: string): Promise<void>;
   secondaryPanelSnapshot?(): Promise<{ panels: {surfaceId: string}[] }>;
   onSecondaryPanels?(listener: (state: { panels: { surfaceId: string }[]; returnedSurfaceId?: string }) => void): () => void;
   placeSidebarSurface(
@@ -391,6 +391,40 @@ export function initSidebarShortcuts(
   let _displayedShortcutKey = "";
   let _disposeDockedFocus: (() => void) | null = null;
   let _pendingActivatedWindowHostId = "";
+  let pendingPreview: { project: string; destination: 'sidebar' | 'secondary' | 'detached' } | null = null;
+
+  function applyPendingPreview(): void {
+    const intent = pendingPreview;
+    if (!intent || intent.project !== _presentationProjectPath) return;
+    const sc = _collectAppDockEntries().find(entry => {
+      const s = _extensionWebviewSurface(entry);
+      return s.surfaceKind === 'panel' && s.extensionId === 'vscode.markdown-language-features'
+        && _normStr(s.viewId).replace(/^mainThreadWebview-/, '') === 'markdown.preview'
+        && _extensionSurfaceReady(entry);
+    });
+    if (!sc) return; // Retried by the dock ledger when the WBA publishes readiness.
+    pendingPreview = null;
+    void (async () => {
+      const bridge = _electronSurfaceBridge(), id = _surfaceIdForShortcut(sc);
+      const transferred = (await bridge?.secondaryPanelSnapshot?.())?.panels.some(p => p.surfaceId === id);
+      if (intent.project !== _presentationProjectPath) return;
+      if (transferred && intent.destination === 'secondary') {
+        await bridge?.secondaryPanelAction?.('select', id, _presentationIdForHost(_normStr(sc.host_id)));
+        window.dispatchEvent(new Event('code-te2:reveal-secondary-drawer'));
+        return;
+      }
+      if (transferred) await _runHeaderIconMenuAction(sc, 'panel-return');
+      if (intent.destination !== 'detached' && _isDetachedShortcut(sc)) await _runHeaderIconMenuAction(sc, 'surface');
+      if (intent.destination === 'detached' && _isDetachedShortcut(sc)) {
+        await _ensureDetachedShortcut(sc, true);
+        return;
+      }
+      _setClientActiveShortcut(sc.host_id, { emit:true, revealHidden:true, source:'markdown_preview' });
+      if (intent.destination === 'secondary') await _runHeaderIconMenuAction(sc, 'panel-transfer');
+      else if (intent.destination === 'detached') await _ensureDetachedShortcut(sc, true);
+      else openDrawer?.();
+    })().catch((error: unknown) => toast(errorMessage(error, 'Could not present Markdown preview')));
+  }
   let _presentationState = emptySidebarPresentationState();
   let _presentationStateLoaded = false;
   let _presentationStateLoadPromise: Promise<void> | null = null;
@@ -2182,6 +2216,7 @@ export function initSidebarShortcuts(
       });
       _clientActiveWindowHostId = _presentationState.foregroundHostId;
       _presentationStateLoadPromise = null;
+      applyPendingPreview();
       if (_hydrated) _applyUiPrefsHydrated();
     })();
     return _presentationStateLoadPromise;
@@ -5433,6 +5468,7 @@ export function initSidebarShortcuts(
       return;
     }
     _appDockSlots = _reconcilePresentationWithDockSlots(windows);
+    applyPendingPreview();
     if (
       _pendingActivatedWindowHostId &&
       _findAppDockSlot(_pendingActivatedWindowHostId)
@@ -5447,6 +5483,7 @@ export function initSidebarShortcuts(
   }
 
   function setProjectRoot(projectPath: string): Promise<void> {
+    if (pendingPreview && pendingPreview.project !== projectPath) pendingPreview = null;
     return _applyAppDockLedgerForProject(projectPath);
   }
 
@@ -5916,6 +5953,17 @@ export function initSidebarShortcuts(
     }
 
     _lightInitDone = true;
+    function requestPreview(project: string, destination: unknown): void {
+      if (project !== _presentationProjectPath || (destination !== 'sidebar' && destination !== 'secondary' && destination !== 'detached')) return;
+      pendingPreview = { project, destination };
+      applyPendingPreview();
+    }
+    window.addEventListener('code-te2:markdown-preview-reveal', event => {
+      const data = asRecord(event instanceof CustomEvent ? event.detail : null);
+      requestPreview(_normStr(data.projectPath), data.destination);
+    });
+    document.getElementById('fe-extension-editor-actions')?.addEventListener('code-te2:preview-toolbar-reveal', () =>
+      requestPreview(_presentationProjectPath, 'sidebar'));
     if (_latestUiPrefs && Object.keys(_latestUiPrefs).length > 0) {
       _stageUiPrefs(_latestUiPrefs);
     }

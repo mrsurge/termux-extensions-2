@@ -42,6 +42,38 @@ class FakeElement extends EventTarget {
   setAttribute() {}
 }
 
+test("only the built-in Markdown toolbar preview replaces its icon and reveals after successful execution", async t => {
+  const { createEditorExtensionMenuRuntime } = await importMenuRuntime();
+  const win = new Window();
+  t.after(() => win.close());
+  win.document.body.innerHTML = '<span id="fe-extension-editor-actions"></span>';
+  const root = win.document.body.firstElementChild;
+  const commands = [];
+  let reveals = 0, finish;
+  root.addEventListener("code-te2:preview-toolbar-reveal", () => reveals++);
+  const preview = {command:"markdown.showPreviewToSide", title:"Open Preview to the Side",
+    icon:"/old.svg", extensionId:"vscode.markdown-language-features", alternate:{command:"markdown.showPreview",title:"Open Preview"}};
+  const runtime = createEditorExtensionMenuRuntime({getDocument:()=>win.document, getCurrentPath:()=>"/p/a.md",
+    rpcCall:async (method, params) => {
+      if (method === "vscode.extensionMenus.resolve") return {actions:[preview,{...preview,extensionId:"other.preview"}]};
+      commands.push(params.command);
+      return new Promise(resolve => { finish = resolve; });
+    }, notify:assert.fail, setTimeoutFn:setTimeout, clearTimeoutFn:clearTimeout});
+  t.after(()=>runtime.dispose());
+  runtime.attach({getModel:()=>({getLanguageId:()=>"markdown"})});
+  await new Promise(resolve=>setTimeout(resolve,0));
+  const [builtin, other] = root.querySelectorAll("button");
+  assert.ok(builtin.querySelector(".codicon-open-preview"));
+  assert.ok(other.querySelector("img"));
+  other.click(); finish(); await new Promise(resolve=>setTimeout(resolve,0));
+  assert.equal(reveals,0);
+  builtin.dispatchEvent(new win.MouseEvent("click",{altKey:true}));
+  assert.equal(reveals,0);
+  finish(); await new Promise(resolve=>setTimeout(resolve,0));
+  assert.equal(reveals,1);
+  assert.deepEqual(commands,["markdown.showPreviewToSide","markdown.showPreview"]);
+});
+
 test("extension editor actions scroll horizontally with wheel input", async () => {
   const { createEditorExtensionMenuRuntime } = await importMenuRuntime();
   const root = new FakeElement();

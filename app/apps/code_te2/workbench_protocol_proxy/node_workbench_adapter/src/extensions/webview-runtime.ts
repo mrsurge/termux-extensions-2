@@ -1623,6 +1623,14 @@ export class WebviewRuntime {
     });
   }
 
+  markdownPreview(): ExtensionWebviewSurface | undefined {
+    return [...this.surfaces.values()].find(surface =>
+      surface.projectPath === this.workspaceFolder() && surface.surfaceKind === "panel"
+      && surface.extensionId === "vscode.markdown-language-features"
+      && surface.viewId.replace(/^mainThreadWebview-/, "") === "markdown.preview"
+      && this.surfaceForHandle(surface.handle) !== null);
+  }
+
   private findSurfaceByView(viewType: string): ExtensionWebviewSurface | null {
     for (const surface of this.surfaces.values()) {
       if (

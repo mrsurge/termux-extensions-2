@@ -501,6 +501,26 @@ test('Electron secondary tab uses the native menu and moves the clicked document
   } finally { dom.restore(); }
 });
 
+test('Markdown preview activates the clicked tab before requesting its supported destination', async () => {
+  const dom = installDom();
+  try {
+    const {createFileTabsController} = await importFileTabs();
+    const track = new FakeElement(), actions = [];
+    window.te2Electron = {secondaryPanelAction() {}, openSidebarMenu: async ({items}) => {
+      assert.deepEqual(items.map(item => item.id), ['sidebar', 'secondary']);
+      return {selectedId:'secondary'};
+    }};
+    const tabs = createFileTabsController({viewport:new FakeElement(), track,
+      formatFileNameDisplay:name => name, resetToNewFile() {}, closeRecentFile:async () => {},
+      openFile:async path => actions.push(['activate',path]), preview:async (...args) => actions.push(args)});
+    tabs.broadcastOpenState({projectPath:'/project', projectGeneration:3, revision:1,
+      recents:[{path:'/project/a.md', exists:true}]});
+    track.children[0].dispatchEvent(new Event('contextmenu',{cancelable:true}));
+    await new Promise(resolve => setImmediate(resolve));
+    assert.deepEqual(actions,[['activate','/project/a.md'],['/project/a.md','secondary','/project',3]]);
+  } finally { dom.restore(); }
+});
+
 test('file tab context menu opens the selected tab in the second editor', async () => {
   const dom = installDom();
   try {

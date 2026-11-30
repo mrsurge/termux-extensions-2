@@ -1,4 +1,5 @@
 import { isUnknownArray } from '../src/rpc/value-types.ts';
+import { PREVIEW_TOOLBAR_REVEAL } from '../main_page/frontend/ui/preview-toolbar-intent.ts';
 import {
   buildExtensionEditorSelection,
   type ExtensionEditorLike,
@@ -154,7 +155,14 @@ export function createEditorExtensionMenuRuntime(
       button.title = actionLabel(action);
       button.setAttribute("aria-label", actionLabel(action));
       button.disabled = !action.enabled;
-      if (action.icon) {
+      const preview = action.extensionId === "vscode.markdown-language-features"
+        && action.command === "markdown.showPreviewToSide";
+      if (preview) {
+        const icon = deps.getDocument().createElement("span");
+        icon.className = "codicon codicon-open-preview";
+        icon.setAttribute("aria-hidden", "true");
+        button.appendChild(icon);
+      } else if (action.icon) {
         const image = deps.getDocument().createElement("img");
         image.src = action.icon;
         image.alt = "";
@@ -164,7 +172,10 @@ export function createEditorExtensionMenuRuntime(
         button.textContent = action.title.slice(0, 1).toUpperCase();
       }
       button.addEventListener("click", (event) => {
-        void execute(action, event.altKey);
+        void execute(action, event.altKey).then(ok => {
+          const view = root.ownerDocument?.defaultView;
+          if (ok && preview && view) root.dispatchEvent(new view.Event(PREVIEW_TOOLBAR_REVEAL));
+        });
       });
       root.appendChild(button);
     }
@@ -214,10 +225,10 @@ export function createEditorExtensionMenuRuntime(
   async function execute(
     action: ExtensionMenuAction,
     useAlternate = false,
-  ): Promise<void> {
-    if (!action.enabled) return;
+  ): Promise<boolean> {
+    if (!action.enabled) return false;
     const currentContext = context();
-    if (!currentContext) return;
+    if (!currentContext) return false;
     const command = useAlternate && action.alternate
       ? action.alternate.command
       : action.command;
@@ -227,10 +238,12 @@ export function createEditorExtensionMenuRuntime(
         { ...currentContext, command, surface: "editor" },
         { timeoutMs: 35000 },
       );
+      return true;
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
       deps.notify(`Extension command failed: ${message}`);
       console.error("[extension-menus] command failed", command, error);
+      return false;
     }
   }
 

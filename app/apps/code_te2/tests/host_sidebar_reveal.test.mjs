@@ -11,6 +11,18 @@ const { createHostSidebarRuntime } = await import(
   `data:text/javascript;base64,${Buffer.from(bundled.outputFiles[0].text).toString('base64')}`
 );
 
+test('preview toolbar reveal opens the local sidebar without toggling it closed on repeat', () => {
+  const dom = new Window();
+  Object.assign(globalThis, { window: dom, document: dom.document, HTMLElement: dom.HTMLElement });
+  document.body.innerHTML = '<div class="fe-root layout-mobile drawer-open"><span id="fe-extension-editor-actions"></span><aside></aside></div>';
+  const drawer = document.querySelector('aside');
+  createHostSidebarRuntime({drawerEl:drawer,toggleButtonEl:null,closeButtonEl:null}).install();
+  for (let i=0;i<2;i++) document.querySelector('span').dispatchEvent(new dom.Event('code-te2:preview-toolbar-reveal'));
+  assert.ok(drawer.classList.contains('open'));
+  assert.equal(document.querySelector('.fe-root').classList.contains('drawer-open'),false);
+  dom.happyDOM.abort();
+});
+
 for (const mobile of [true, false]) {
   test(`sidebar document open feedback mobile=${mobile}`, () => {
     const dom = new Window();

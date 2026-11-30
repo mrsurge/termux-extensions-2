@@ -3223,7 +3223,16 @@ export class WorkbenchClient {
   ): Promise<Record<string, unknown>> {
     return this._runWithClientEditorFacade(
       params,
-      () => this._extensionCommands.execute(params),
+      async () => {
+        if (params.command !== "markdown.showPreviewToSide") return this._extensionCommands.execute(params);
+        const existing = this._webviews.markdownPreview();
+        if (existing) {
+          this._syncExtensionCommandSelection(params);
+          return { ok: true, hostId: existing.hostId };
+        }
+        const result = await this._extensionCommands.execute(params);
+        return { ...result, hostId: this._webviews.markdownPreview()?.hostId };
+      },
       {
         label: "extensionCommands.execute",
         timeoutMs: 35000,

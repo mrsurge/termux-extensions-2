@@ -154,6 +154,25 @@ async def dispatch_ui_ipc_rpc_request(
                     or params.get("projectGeneration") != (current_project_generation(project) or 0)):
                 raise ValueError("Tab no longer belongs to this project")
             action = params["tabAction"]
+            if action == "markdownPreview":
+                from ..workbench_adapter_shell_manager import adapter_rpc
+                from .notifications import emit_ui_ipc_rpc_notification
+                destination, path = params.get("destination"), params.get("path")
+                placement = read_client_open_state(project, source_name, reason="tab_menu").get("editorPlacement")
+                if (destination not in ("sidebar", "secondary", "detached") or not isinstance(path, str)
+                        or not placement or path not in placement["paths"]):
+                    raise ValueError("Markdown preview tab is unavailable")
+                response = await adapter_rpc("vscode.extensionCommands.execute", {
+                    "clientInstanceId": source_name, "path": path, "languageId": "markdown",
+                    "command": "markdown.showPreviewToSide", "surface": "editor",
+                }, timeout=35)
+                if response.get("error"):
+                    raise RuntimeError(f"Markdown preview failed: {response['error']}")
+                if project != get_history_store().get_active_project() or params.get("projectGeneration") != (current_project_generation(project) or 0):
+                    raise ValueError("Project changed while opening preview")
+                await emit_ui_ipc_rpc_notification("ui.host.markdownPreview.reveal",
+                    {"projectPath": project, "destination": destination}, client_instance_id=binding.main_page_id)
+                return {"ok": True}
             if binding.area == "secondary" and action in ("openInMain", "moveToMain"):
                 placement = read_client_open_state(project, source_name, reason="tab_menu").get("editorPlacement")
                 if not placement or params.get("path") not in placement["paths"]:

@@ -860,12 +860,17 @@ deferred shell-execution section is carried from .356, not the entire old plan.
 - [x] Implement serialized, latest-intent sidebar placement, reconcile drawer
   transition completion/cancellation, and retain native bounds while hidden.
 - [x] Portrait sidebar extension placement fix live-tested and accepted by the user.
-- [ ] Replace built-in Markdown preview toolbar action icon and reveal sidebar
-  on launch. Add Markdown tab preview destinations: sidebar, second window,
+- [x] Replace built-in Markdown preview toolbar action icon and reveal the
+  invoking sidebar after successful execution. User live-validated the icon
+  and drawer opening; repeat-open about:blank error no longer observed.
+- [x] Add Markdown tab preview destinations: sidebar, second window,
   and detached sidebar window where supported.
-- [ ] Activate the clicked Markdown tab in its owning editor; reuse the one
-  following preview across focus and destination changes. Diagnose repeat-open
-  about:blank ERR_FAILED and verify same-destination activation is idempotent.
+- [x] Live acceptance: activate a background Markdown tab in either editor;
+  reuse the following preview across destinations and repeat invocations.
+  With another sidebar app selected, the toolbar must foreground the preview.
+- [ ] After Markdown preview: main/second editor focus and blur colors,
+  including selected tabs in unfocused panes; animate opening and switching
+  tabs, respecting reduced motion without changing focus or file state.
 - [ ] Audit existing package/archive/picker/launcher integration; approve the
   install UX and package-validation/atomic-install/registry-refresh contract.
 - [ ] Implement user-consented file/ZIP app installation and open flow; test
