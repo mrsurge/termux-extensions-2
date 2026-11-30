@@ -94,11 +94,6 @@
     --chrome-base-font: calc(14px * var(--chrome-font-scale));
   }
 
-  :root:is(.vs,.hc-light,.hc-black) {
-    --te2-workspace-surface: var(--vscode-editor-background, Canvas);
-    --te2-chrome-surface: var(--vscode-menu-background, Canvas);
-    --te2-menu-outline: var(--vscode-contrastBorder, var(--vscode-menu-border, GrayText));
-  }
   .fe-root {
     display: flex;
     flex-direction: column;
@@ -861,7 +856,7 @@
   .fe-modal { position: fixed; inset: 0; display: none; align-items: center; justify-content: center; background: rgba(0,0,0,0.5); z-index: 1000; }
   .fe-modal.show { display: flex; }
   .fe-modal-card { width: min(800px, 92vw); max-height: 80vh; background: var(--card, #0b0f1a); color: var(--foreground, #e5e7eb); border: 1px solid var(--border, #333); border-radius: 10px; display: flex; flex-direction: column; overflow: hidden; }
-  .fe-modal-header { display: flex; align-items: center; gap: 8px; padding: 10px; border-bottom: 1px solid var(--border, #333); }
+  .fe-modal-header { display: flex; align-items: center; gap: 8px; padding: 10px; border-bottom: 1px solid var(--border, #333); background: var(--te2-chrome-surface); }
   .fe-modal-body { padding: 16px 20px; overflow-y: auto; overflow-x: hidden; }
   .declarative-modal-card { width: min(920px, 94vw); max-height: min(86vh, 900px); }
   .declarative-modal-body { display: flex; flex-direction: column; gap: 14px; }

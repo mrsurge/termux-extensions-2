@@ -136,7 +136,7 @@ test('relative number preference uses common Monaco options including hidden gut
 });
 
 test('diff gutter presentation uses absolute numbers without mutating relative preference or hidden gutters', async () => {
-  const { withDiffLineNumbers } = await load('monaco_editor/editor_diff_line_numbers.ts');
+  const { withDiffLineNumbers, routeDiffLineNumbers } = await load('monaco_editor/editor_diff_line_numbers.ts');
   const { buildMonacoOptionsFromPrefsState: options } = await load('monaco_editor/editor_monaco_options_utils.ts');
   const preferences = { editor: { relativeLineNumbers: true } };
   const plain = options(preferences, {});
@@ -147,8 +147,13 @@ test('diff gutter presentation uses absolute numbers without mutating relative p
   assert.equal(withDiffLineNumbers({ lineNumbers: 'off' }).lineNumbers, 'off');
   const lifecycle = await readFile('monaco_editor/editor_editor_lifecycle.ts', 'utf8');
   const live = await readFile('monaco_editor/editor_socket_connection_runtime.ts', 'utf8');
-  assert.match(lifecycle, /const options = withDiffLineNumbers\(deps\.buildMonacoOptionsFromPrefs/);
-  assert.match(live, /diffEditor \? withDiffLineNumbers\(projectedOptions\) : projectedOptions/);
+  const calls = [];
+  for (const lineNumbers of ['off', 'relative', 'relative']) {
+    assert.deepEqual(routeDiffLineNumbers({ updateOptions: v => calls.push(v) }, { lineNumbers, fontSize: 12 }), { fontSize: 12 });
+  }
+  assert.deepEqual(calls, [{ lineNumbers: 'off' }, { lineNumbers: 'on' }, { lineNumbers: 'on' }]);
+  assert.match(lifecycle, /routeDiffLineNumbers\(diffEditor, deps\.buildMonacoOptionsFromPrefs/);
+  assert.match(live, /routeDiffLineNumbers\(diffEditor, projectedOptions\)/);
 });
 
 test('editor tab chords are physical-key and focus scoped; preference requests are serialized', async () => {

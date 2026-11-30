@@ -216366,8 +216366,18 @@ var StickyScrollWidget2 = class extends Disposable {
       innerLineNumberHTML.innerText = Math.abs(line - this._editor.getPosition().lineNumber).toString();
     }
     innerLineNumberHTML.className = "sticky-line-number-inner";
-    innerLineNumberHTML.style.width = `${layoutInfo.lineNumbersWidth}px`;
-    innerLineNumberHTML.style.paddingLeft = `${layoutInfo.lineNumbersLeft}px`;
+    const original = lineNumberOption.originalColumn;
+    if (original) {
+      const cell = document.createElement("span");
+      cell.className = "sticky-line-number-inner inline-original-number";
+      const mapped = original.originalLine(line);
+      cell.textContent = mapped === void 0 ? "" : String(mapped);
+      cell.style.width = `${original.width}px`;
+      cell.style.paddingLeft = `${layoutInfo.lineNumbersLeft}px`;
+      lineNumberHTMLNode.appendChild(cell);
+    }
+    innerLineNumberHTML.style.width = `${layoutInfo.lineNumbersWidth - (original?.width ?? 0)}px`;
+    innerLineNumberHTML.style.paddingLeft = original ? "0" : `${layoutInfo.lineNumbersLeft}px`;
     lineNumberHTMLNode.appendChild(innerLineNumberHTML);
     const foldingIcon = this._renderFoldingIconForLine(foldingModel, line);
     if (foldingIcon) {

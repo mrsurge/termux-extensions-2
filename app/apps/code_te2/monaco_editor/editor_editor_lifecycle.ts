@@ -1,6 +1,6 @@
 import { isUnknownArray } from '../src/rpc/value-types.ts';
 import { buildInlineDiffScrollbarOptions } from './editor_diff_scrollbar_options.ts';
-import { withDiffLineNumbers } from './editor_diff_line_numbers.ts';
+import { routeDiffLineNumbers } from './editor_diff_line_numbers.ts';
 
 interface MonacoPositionLike {
   [key: string]: unknown;
@@ -26,6 +26,7 @@ interface MonacoEditorLike extends MonacoDisposableLike {
 }
 
 interface MonacoDiffEditorLike extends MonacoDisposableLike {
+  updateOptions?(options: Record<string, unknown>): void;
   setModel?(model: Record<string, unknown> | null): void;
   getModifiedEditor?(): MonacoEditorLike | null;
   getOriginalEditor?(): MonacoEditorLike | null;
@@ -303,7 +304,7 @@ export function ensureDiffEditorWithPrefs(deps: EditorLifecycleDeps): MonacoDiff
   deps.setDiffEditor(diffEditor);
 
   try {
-    const options = withDiffLineNumbers(deps.buildMonacoOptionsFromPrefs(deps.getCachedPrefs()));
+    const options = routeDiffLineNumbers(diffEditor, deps.buildMonacoOptionsFromPrefs(deps.getCachedPrefs()));
     const themeKey = themeFromPrefs(deps.getCachedPrefs());
     const diffOptions = Object.assign({}, options, { minimap: { enabled: false } });
     delete diffOptions.theme;

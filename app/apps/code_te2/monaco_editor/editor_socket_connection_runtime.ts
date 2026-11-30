@@ -1,7 +1,7 @@
 import { isUnknownArray } from '../src/rpc/value-types.ts';
 import { EDITOR_RPC_NOTIFICATIONS } from './editor_rpc_contract.ts';
 import { buildInlineDiffScrollbarOptions } from './editor_diff_scrollbar_options.ts';
-import { withDiffLineNumbers } from './editor_diff_line_numbers.ts';
+import { routeDiffLineNumbers } from './editor_diff_line_numbers.ts';
 import { acceptDocumentProjection, isCurrentDocumentProjection } from './editor_document_revision_runtime.ts';
 import { traceInlineDiffInit } from './editor_inline_diff_init_trace.ts';
 import { updateComparisonBaselineFence } from './editor_git_baseline_runtime.ts';
@@ -38,6 +38,7 @@ interface MonacoEditorLike {
 }
 
 interface MonacoDiffEditorLike {
+  updateOptions?(options: Record<string, unknown>): void;
   setModel?(model: Record<string, unknown> | null): void;
   getOriginalEditor?(): MonacoEditorLike | null;
   getModifiedEditor?(): MonacoEditorLike | null;
@@ -425,7 +426,7 @@ export function registerEditorSocketConnectionHandlers(
       const model = deps.getModel();
       if (!editor) return;
       const projectedOptions = deps.buildMonacoOptionsFromPrefs({ preferences: nextPrefs });
-      const opts = diffEditor ? withDiffLineNumbers(projectedOptions) : projectedOptions;
+      const opts = diffEditor ? routeDiffLineNumbers(diffEditor, projectedOptions) : projectedOptions;
       const nextPrefsEditor = asRecord(nextPrefs.editor);
       let theme: unknown = null;
       try { theme = nextPrefsEditor && nextPrefsEditor.theme ? nextPrefsEditor.theme : null; } catch (_) { theme = null; }
