@@ -398,10 +398,11 @@ panel, navigation, or lost preview state. Do not introduce pinned previews.
 
 ### Editor focus colors and tab motion
 
-Future experiment: let a native scroll container own touch scrolling while
-feeding its offsets into Monaco's existing view layout. Compare fast flings,
-wrapped/folded lines, view zones, minimap, and programmatic reveal; do not
-replace scrolling as part of the IME guard.
+Mobile vertical scrolling now uses a native viewport shared by Monaco's real
+text and margin layers. The user accepted the locked-gutter Pixel lab and
+isolated real-editor trial. Desktop uses the same viewport for vertical wheel
+scrolling. The single-scroller inline diff passed live acceptance. These
+changes are independent of IME dismissal policy.
 
 After Markdown preview destinations are complete, distinguish focused and
 blurred main/second editor panes and their selected tabs. Keep inactive tabs

@@ -123,10 +123,14 @@ export class LineNumbersOverlay extends DynamicViewOverlay {
         let decorationStartIndex = 0;
         const lineCount = this._context.viewModel.getLineCount();
         const output = [];
+        const original = this._context.configuration.options.get(76 /* EditorOption.lineNumbers */).originalColumn;
+        const originalWidth = original?.width ?? 0;
         for (let lineNumber = visibleStartLineNumber; lineNumber <= visibleEndLineNumber; lineNumber++) {
             const lineIndex = lineNumber - visibleStartLineNumber;
-            const modelLineNumber = this._context.viewModel.coordinatesConverter.convertViewPositionToModelPosition(new Position(lineNumber, 1)).lineNumber;
+            const modelPosition = this._context.viewModel.coordinatesConverter.convertViewPositionToModelPosition(new Position(lineNumber, 1));
+            const modelLineNumber = modelPosition.lineNumber;
             let renderLineNumber = this._getLineRenderLineNumber(lineNumber);
+            const mapped = modelPosition.column === 1 ? original?.originalLine(modelLineNumber) : undefined;
             let extraClassNames = '';
             // skip decorations whose end positions we've already passed
             while (decorationStartIndex < lineNoDecorations.length && lineNoDecorations[decorationStartIndex].range.endLineNumber < lineNumber) {
@@ -138,7 +142,7 @@ export class LineNumbersOverlay extends DynamicViewOverlay {
                     extraClassNames += ' ' + options.lineNumberClassName;
                 }
             }
-            if (!renderLineNumber && !extraClassNames) {
+            if (!renderLineNumber && !extraClassNames && mapped === undefined) {
                 output[lineIndex] = '';
                 continue;
             }
@@ -154,7 +158,8 @@ export class LineNumbersOverlay extends DynamicViewOverlay {
             if (modelLineNumber === this._activeModelLineNumber) {
                 extraClassNames += ' active-line-number';
             }
-            output[lineIndex] = (`<div class="${LineNumbersOverlay.CLASS_NAME}${lineHeightClassName}${extraClassNames}" style="left:${this._lineNumbersLeft}px;width:${this._lineNumbersWidth}px;">${renderLineNumber}</div>`);
+            output[lineIndex] = ((mapped === undefined ? '' : `<div class="line-numbers inline-original-number${lineHeightClassName}" style="left:${this._lineNumbersLeft}px;width:${originalWidth}px;">${mapped}</div>`) +
+                `<div class="${LineNumbersOverlay.CLASS_NAME}${lineHeightClassName}${extraClassNames}" style="left:${this._lineNumbersLeft + originalWidth}px;width:${this._lineNumbersWidth - originalWidth}px;">${renderLineNumber}</div>`);
         }
         this._renderResult = output;
     }

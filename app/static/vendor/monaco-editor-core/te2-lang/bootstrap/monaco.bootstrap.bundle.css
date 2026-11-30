@@ -3991,6 +3991,8 @@
 .monaco-editor .suggest-widget > .tree {
   height: 100%;
   width: 100%;
+  touch-action: none;
+  overscroll-behavior: contain;
 }
 .monaco-editor .suggest-widget .monaco-list {
   user-select: none;

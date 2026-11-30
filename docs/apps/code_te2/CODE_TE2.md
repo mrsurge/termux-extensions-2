@@ -1899,6 +1899,15 @@ Because the VS Code Monaco ESM imports CSS files, the harness serves `.css` as:
 - raw CSS is available when `?raw=1` is present
 
 ### Publication boundary
+The bootstrap build applies `scripts/monaco_native_touch_scroll.mjs` to the
+pinned ESM inputs. On mobile, the browser owns vertical panning; a spacer
+tracks Monaco's visual scroll extent and carries both its text and its gutter.
+Programmatic reveals still use Monaco's layout model. The extra layout nodes
+are transparent to editor hit testing; the minimap stays outside the scroller.
+Desktop also uses the native viewport for ordinary vertical wheel scrolling.
+The inline-diff gutter source is in fork commit `99c21af`; the mobile
+selection-handle integration is in touch-selection commit `a8530ea`.
+
 The committed deployed ESM tree is
 `app/static/vendor/monaco-editor-core/esm/`. Its patched VS Code source checkout
 is user-local at `worktrees/vscode-te2-diff`, shallow-cloned from
@@ -1911,13 +1920,19 @@ into the committed vendor tree, rebuild `node scripts/build_monaco_bootstrap_bun
 from the TE2 root, then rebuild Code TE2 with `node build.mjs`. Native clients
 require an explicit asset OTA before live validation; reload alone is insufficient.
 
-The inline original editor deliberately has wrapping disabled because it is a
-narrow line-number gutter. Diff alignment zones mirror the modified editor's
+In inline mode the original editor is hidden at zero width, retains its model
+and layout, and does not participate in vertical scroll synchronization. Both
+line-number columns belong to the modified editor's margin. The diff mapping
+supplies original numbers for document rows; deleted blocks supply their own
+original numbers using the block renderer's wrap counts. Side-by-side mode
+retains its two editors and synchronized scrolling.
+
+The hidden original editor deliberately has wrapping disabled. Diff alignment zones mirror the modified editor's
 wrapped line heights. Inlay hints can change those heights without changing the
 wrapping column or textual diff; the fork now observes injected-text changes on
 both current models and coalesces alignment updates after view-model processing.
 Model replacement clears old listeners, and disposal cancels queued work.
-Do not toggle line height or enable wrapping in the narrow gutter as a workaround.
+Do not enable wrapping on the hidden original editor to size the visible gutter.
 
 Reproduction/source patch and browser regression test are preserved in
 `docs/apps/client_runtime_polish/monaco-inline-gutter.patch`. Apply to the nested

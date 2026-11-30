@@ -5,6 +5,7 @@ import { preserveRelativeGotoGutter, gateGotoPositionPreview } from './monaco_pr
 import { addProblemMentionAction } from './monaco_problem_mentions.mjs';
 import { markInlayText, paintBlockPastInlay } from './monaco_inlay_cursor_stops.mjs';
 import { preserveMinimapCanvas } from './monaco_minimap_canvas.mjs';
+import { nativeTouchScroll } from './monaco_native_touch_scroll.mjs';
 import { patchLightbulbImeLayout } from './monaco_lightbulb_ime.mjs';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -48,6 +49,12 @@ function pluginResolveMonacoEntryAndContrib() {
   return {
     name: "te2-monaco-bootstrap-alias",
     setup(ctx) {
+      ctx.onLoad({ filter: /[/\\]contrib[/\\]zoneWidget[/\\]browser[/\\]zoneWidget\.js$/ }, ({ path: modulePath }) => ({
+        contents: nativeTouchScroll(path.basename(modulePath), fs.readFileSync(modulePath, 'utf8')), loader: 'js',
+      }));
+      ctx.onLoad({ filter: /[/\\]vs[/\\](?:base[/\\]browser[/\\]touch|editor[/\\]browser[/\\](?:view|view[/\\]viewPart|viewParts[/\\](?:editorScrollbar[/\\]editorScrollbar|margin[/\\]margin|viewLines[/\\]viewLines)))\.js$/ }, ({ path: modulePath }) => ({
+        contents: nativeTouchScroll(path.basename(modulePath), fs.readFileSync(modulePath, 'utf8')), loader: 'js',
+      }));
       ctx.onLoad({ filter: /[/\\]codeAction[/\\]browser[/\\]codeActionController\.js$/ }, ({ path }) => ({
         contents: patchLightbulbImeLayout(fs.readFileSync(path, 'utf8')), loader: 'js',
       }));

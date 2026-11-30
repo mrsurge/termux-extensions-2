@@ -1205,6 +1205,7 @@ export class EditorLayoutInfoComputer extends ComputedEditorOption {
         if (showLineNumbers) {
             const digitCount = Math.max(lineNumbersDigitCount, lineNumbersMinChars);
             lineNumbersWidth = Math.round(digitCount * maxDigitWidth);
+            lineNumbersWidth += options.get(76 /* EditorOption.lineNumbers */).originalColumn?.width ?? 0;
         }
         let glyphMarginWidth = 0;
         if (showGlyphMargin) {
@@ -1814,6 +1815,15 @@ class EditorRenderLineNumbersOption extends BaseEditorOption {
         });
     }
     validate(lineNumbers) {
+        if (typeof lineNumbers === 'object' && lineNumbers !== null && 'modified' in lineNumbers && typeof lineNumbers.modified !== 'object'
+            && 'width' in lineNumbers && typeof lineNumbers.width === 'number' && Number.isFinite(lineNumbers.width)
+            && 'originalLine' in lineNumbers && typeof lineNumbers.originalLine === 'function') {
+            const originalLine = lineNumbers.originalLine;
+            return { ...this.validate(lineNumbers.modified), originalColumn: { width: Math.max(0, lineNumbers.width), originalLine: line => {
+                        const result = originalLine(line);
+                        return typeof result === 'number' && Number.isSafeInteger(result) && result > 0 ? result : undefined;
+                    } } };
+        }
         let renderType = this.defaultValue.renderType;
         let renderFn = this.defaultValue.renderFn;
         if (typeof lineNumbers !== 'undefined') {

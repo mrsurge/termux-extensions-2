@@ -37,7 +37,7 @@ import { AccessibleDiffViewer, AccessibleDiffViewerModelFromEditors } from './co
 import { DiffEditorDecorations } from './components/diffEditorDecorations.js';
 import { DiffEditorEditors } from './components/diffEditorEditors.js';
 import { DiffEditorSash, SashLayout } from './components/diffEditorSash.js';
-import { DiffEditorViewZones } from './components/diffEditorViewZones/diffEditorViewZones.js';
+import { allowsTrueInlineDiffRendering, DiffEditorViewZones } from './components/diffEditorViewZones/diffEditorViewZones.js';
 import { DelegatingEditor } from './delegatingEditorImpl.js';
 import { DiffEditorOptions } from './diffEditorOptions.js';
 import { DiffEditorViewModel } from './diffEditorViewModel.js';
@@ -100,14 +100,8 @@ let DiffEditorWidget = class DiffEditorWidget extends DelegatingEditor {
             }
             else {
                 gutterLeft = 0;
-                const shouldHideOriginalLineNumbers = this._options.inlineViewHideOriginalLineNumbers.read(reader);
                 originalLeft = gutterWidth;
-                if (shouldHideOriginalLineNumbers) {
-                    originalWidth = 0;
-                }
-                else {
-                    originalWidth = Math.max(5, this._editors.originalObs.layoutInfoDecorationsLeft.read(reader));
-                }
+                originalWidth = 0;
                 modifiedLeft = gutterWidth + originalWidth;
                 modifiedWidth = fullWidth - modifiedLeft - overviewRulerPartWidth;
             }
@@ -143,6 +137,41 @@ let DiffEditorWidget = class DiffEditorWidget extends DelegatingEditor {
         this._register(bindContextKey(EditorContextKeys.hasChanges, this._contextKeyService, reader => (this._diffModel.read(reader)?.diff.read(reader)?.mappings.length ?? 0) > 0));
         this._editors = this._register(this._instantiationService.createInstance(DiffEditorEditors, this.elements.original, this.elements.modified, this._options, codeEditorWidgetOptions, (i, c, o, o2) => this._createInnerEditor(i, c, o, o2)));
         this._register(bindContextKey(EditorContextKeys.diffEditorOriginalWritable, this._contextKeyService, reader => this._options.originalEditable.read(reader)));
+        this._register(autorun(reader => {
+            const preference = this._options.editorOptions.read(reader).lineNumbers ?? 'on';
+            const modified = typeof preference === 'object' ? preference.modified : preference;
+            if (this._options.renderSideBySide.read(reader) || this._options.inlineViewHideOriginalLineNumbers.read(reader) || modified === 'off') {
+                this._editors.modified.updateOptions({ lineNumbers: modified });
+                return;
+            }
+            const mappings = this._diffModel.read(reader)?.diff.read(reader)?.mappings;
+            const trueInline = this._options.useTrueInlineDiffRendering.read(reader);
+            const width = this._editors.originalObs.layoutInfoDecorationsLeft.read(reader);
+            this._editors.modified.updateOptions({ lineNumbers: { modified, width, originalLine: line => {
+                        if (!mappings) {
+                            return undefined;
+                        }
+                        let lo = 0, hi = mappings.length;
+                        while (lo < hi) {
+                            const mid = (lo + hi) >>> 1;
+                            if (mappings[mid].lineRangeMapping.modified.startLineNumber <= line) {
+                                lo = mid + 1;
+                            }
+                            else {
+                                hi = mid;
+                            }
+                        }
+                        if (!lo) {
+                            return line;
+                        }
+                        const m = mappings[lo - 1].lineRangeMapping;
+                        if (line < m.modified.endLineNumberExclusive) {
+                            const candidate = m.original.startLineNumber + line - m.modified.startLineNumber;
+                            return trueInline && allowsTrueInlineDiffRendering(m) && candidate < m.original.endLineNumberExclusive ? candidate : undefined;
+                        }
+                        return line + m.original.endLineNumberExclusive - m.modified.endLineNumberExclusive;
+                    } } });
+        }));
         this._register(bindContextKey(EditorContextKeys.diffEditorModifiedWritable, this._contextKeyService, reader => !this._options.readOnly.read(reader)));
         this._register(bindContextKey(EditorContextKeys.diffEditorOriginalUri, this._contextKeyService, reader => this._diffModel.read(reader)?.model.original.uri.toString() ?? ''));
         this._register(bindContextKey(EditorContextKeys.diffEditorModifiedUri, this._contextKeyService, reader => this._diffModel.read(reader)?.model.modified.uri.toString() ?? ''));
@@ -192,7 +221,7 @@ let DiffEditorWidget = class DiffEditorWidget extends DelegatingEditor {
         this._accessibleDiffViewer = derivedDisposable(this, reader => this._instantiationService.createInstance(readHotReloadableExport(AccessibleDiffViewer, reader), this.elements.accessibleDiffViewer, this._accessibleDiffViewerVisible, (visible, tx) => this._accessibleDiffViewerShouldBeVisible.set(visible, tx), this._options.onlyShowAccessibleDiffViewer.map(v => !v), this._rootSizeObserver.width, this._rootSizeObserver.height, this._diffModel.map((m, r) => m?.diff.read(r)?.mappings.map(m => m.lineRangeMapping)), new AccessibleDiffViewerModelFromEditors(this._editors))).recomputeInitiallyAndOnChange(this._store);
         const visibility = this._accessibleDiffViewerVisible.map(v => v ? 'hidden' : 'visible');
         this._register(applyStyle(this.elements.modified, { visibility }));
-        this._register(applyStyle(this.elements.original, { visibility }));
+        this._register(applyStyle(this.elements.original, { visibility: derived(reader => this._options.renderSideBySide.read(reader) ? visibility.read(reader) : 'hidden') }));
         this._createDiffEditorContributions();
         this._codeEditorService.addDiffEditor(this);
         this._register(toDisposable(() => {

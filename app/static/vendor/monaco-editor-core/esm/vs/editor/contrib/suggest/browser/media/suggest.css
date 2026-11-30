@@ -91,6 +91,8 @@
 .monaco-editor .suggest-widget > .tree {
 	height: 100%;
 	width: 100%;
+	touch-action: none; /* The virtual list owns touch panning, including at its ends. */
+	overscroll-behavior: contain;
 }
 
 .monaco-editor .suggest-widget .monaco-list {

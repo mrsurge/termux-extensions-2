@@ -30020,6 +30020,10 @@ var init_editorOptions = __esm({
         if (showLineNumbers) {
           const digitCount2 = Math.max(lineNumbersDigitCount, lineNumbersMinChars);
           lineNumbersWidth = Math.round(digitCount2 * maxDigitWidth);
+          lineNumbersWidth += options2.get(
+            76
+            /* EditorOption.lineNumbers */
+          ).originalColumn?.width ?? 0;
         }
         let glyphMarginWidth = 0;
         if (showGlyphMargin) {
@@ -30594,6 +30598,13 @@ var init_editorOptions = __esm({
         });
       }
       validate(lineNumbers) {
+        if (typeof lineNumbers === "object" && lineNumbers !== null && "modified" in lineNumbers && typeof lineNumbers.modified !== "object" && "width" in lineNumbers && typeof lineNumbers.width === "number" && Number.isFinite(lineNumbers.width) && "originalLine" in lineNumbers && typeof lineNumbers.originalLine === "function") {
+          const originalLine = lineNumbers.originalLine;
+          return { ...this.validate(lineNumbers.modified), originalColumn: { width: Math.max(0, lineNumbers.width), originalLine: (line) => {
+            const result = originalLine(line);
+            return typeof result === "number" && Number.isSafeInteger(result) && result > 0 ? result : void 0;
+          } } };
+        }
         let renderType = this.defaultValue.renderType;
         let renderFn = this.defaultValue.renderFn;
         if (typeof lineNumbers !== "undefined") {
@@ -35137,7 +35148,7 @@ var init_viewPart = __esm({
           if (child === stopAt) {
             break;
           }
-          if (child.nodeType === child.ELEMENT_NODE) {
+          if (child.nodeType === child.ELEMENT_NODE && !child.hasAttribute("data-te2-scroll-wrapper")) {
             result[resultLen++] = this.read(child);
           }
           child = child.parentElement;
@@ -38070,10 +38081,15 @@ var init_touch = __esm({
             }, EditorTouchGesture.holdDelay);
             break;
           }
+          data.nativePan = !!data.editorGesture && !!touch.target.closest?.(".te2-native-scroll .view-lines");
           const evt = this.newGestureEvent(EventType2.Start, touch.target);
           evt.pageX = touch.pageX;
           evt.pageY = touch.pageY;
           this.dispatchEvent(evt);
+        }
+        if (e.touches.length === 1 && this.activeTouches[e.touches.item(0).identifier]?.nativePan) {
+          this.dispatched = false;
+          return;
         }
         if (this.dispatched) {
           e.preventDefault();
@@ -38230,6 +38246,17 @@ var init_touch = __esm({
           }
           const data = this.activeTouches[touch.identifier];
           if (data.editorGesture) {
+            if (data.nativePan && e.touches.length === 1) {
+              const x = Math.abs(touch.pageX - data.initialPageX), y = Math.abs(touch.pageY - data.initialPageY);
+              if (!data.panAxis && Math.max(x, y) >= 5) data.panAxis = y >= x ? "vertical" : "horizontal";
+              if (data.panAxis !== "horizontal") {
+                if (data.panAxis === "vertical") {
+                  clearTimeout(data.holdTimer);
+                  data.editorGesture.cancel();
+                }
+                continue;
+              }
+            }
             this.dispatched = true;
             if (!data.editorGesture.move(touch.pageX, touch.pageY)) {
               continue;
@@ -44060,6 +44087,55 @@ var init_editorScrollbar = __esm({
           /* PartFingerprint.ScrollableElement */
         );
         this.scrollbarDomNode = createFastDomNode(this.scrollbar.getDomNode());
+        const doc = viewDomNode.domNode.ownerDocument;
+        {
+          const viewport = this.nativeViewport = doc.createElement("div");
+          const spacer = this.nativeSpacer = doc.createElement("div");
+          const lane = this.nativeLane = doc.createElement("div");
+          viewport.className = "te2-native-scroll";
+          const nav = doc.defaultView.navigator;
+          if (nav.userAgentData?.mobile || /Android|Mobile|iPhone|iPad|iPod/i.test(nav.userAgent)) spacer.className = "te2-mobile-scroll-content";
+          this._register(addDisposableListener(viewport, "wheel", (e) => {
+            if (!e.defaultPrevented && !e.ctrlKey && !e.metaKey && !e.shiftKey && !e.altKey && Math.abs(e.deltaY) > Math.abs(e.deltaX)) e.stopPropagation();
+          }, { passive: true }));
+          viewport.style.cssText = "position:absolute;inset:0;overflow-y:auto;overflow-x:hidden;touch-action:pan-y;scrollbar-width:none;overflow-anchor:none";
+          spacer.style.cssText = "position:relative;overflow:clip;width:100%;overflow-anchor:none";
+          lane.style.cssText = "position:absolute;inset:0;overflow:clip";
+          viewport.setAttribute("data-te2-scroll-wrapper", "");
+          spacer.setAttribute("data-te2-scroll-wrapper", "");
+          PartFingerprints.write(
+            lane,
+            6
+            /* PartFingerprint.ScrollableElement */
+          );
+          viewport.appendChild(spacer);
+          spacer.appendChild(lane);
+          lane.appendChild(linesContent.domNode);
+          this.scrollbarDomNode.domNode.style.pointerEvents = "none";
+          for (const bar of this.scrollbarDomNode.domNode.querySelectorAll(".scrollbar")) bar.style.pointerEvents = "auto";
+          const layout2 = context.viewLayout;
+          const syncExtent = () => {
+            spacer.style.height = layout2.getScrollHeight() + "px";
+          };
+          syncExtent();
+          let readingNative = false;
+          this._register(addDisposableListener(viewport, "scroll", () => {
+            readingNative = true;
+            try {
+              layout2.setScrollPosition(
+                { scrollTop: Math.round(viewport.scrollTop) },
+                1
+                /* ScrollType.Immediate */
+              );
+            } finally {
+              readingNative = false;
+            }
+          }, { passive: true }));
+          this._register(layout2.onDidScroll((e) => {
+            if (e.scrollHeightChanged) syncExtent();
+            if (!readingNative && e.scrollTopChanged && Math.abs(viewport.scrollTop - e.scrollTop) >= 1) viewport.scrollTop = e.scrollTop;
+          }));
+        }
         this.scrollbarDomNode.setPosition("absolute");
         this._setLayout();
         const onBrowserDesperateReveal = (domNode, lookAtScrollTop, lookAtScrollLeft) => {
@@ -44099,6 +44175,7 @@ var init_editorScrollbar = __esm({
           /* EditorOption.layoutInfo */
         );
         this.scrollbarDomNode.setLeft(layoutInfo.contentLeft);
+        if (this.nativeLane) this.nativeLane.style.left = layoutInfo.contentLeft + "px";
         const minimap = options2.get(
           81
           /* EditorOption.minimap */
@@ -45519,10 +45596,17 @@ var init_lineNumbers2 = __esm({
         let decorationStartIndex = 0;
         const lineCount = this._context.viewModel.getLineCount();
         const output = [];
+        const original = this._context.configuration.options.get(
+          76
+          /* EditorOption.lineNumbers */
+        ).originalColumn;
+        const originalWidth = original?.width ?? 0;
         for (let lineNumber = visibleStartLineNumber; lineNumber <= visibleEndLineNumber; lineNumber++) {
           const lineIndex = lineNumber - visibleStartLineNumber;
-          const modelLineNumber = this._context.viewModel.coordinatesConverter.convertViewPositionToModelPosition(new Position(lineNumber, 1)).lineNumber;
+          const modelPosition = this._context.viewModel.coordinatesConverter.convertViewPositionToModelPosition(new Position(lineNumber, 1));
+          const modelLineNumber = modelPosition.lineNumber;
           let renderLineNumber = this._getLineRenderLineNumber(lineNumber);
+          const mapped = modelPosition.column === 1 ? original?.originalLine(modelLineNumber) : void 0;
           let extraClassNames = "";
           while (decorationStartIndex < lineNoDecorations.length && lineNoDecorations[decorationStartIndex].range.endLineNumber < lineNumber) {
             decorationStartIndex++;
@@ -45533,7 +45617,7 @@ var init_lineNumbers2 = __esm({
               extraClassNames += " " + options2.lineNumberClassName;
             }
           }
-          if (!renderLineNumber && !extraClassNames) {
+          if (!renderLineNumber && !extraClassNames && mapped === void 0) {
             output[lineIndex] = "";
             continue;
           }
@@ -45548,7 +45632,7 @@ var init_lineNumbers2 = __esm({
           if (modelLineNumber === this._activeModelLineNumber) {
             extraClassNames += " active-line-number";
           }
-          output[lineIndex] = `<div class="${_LineNumbersOverlay.CLASS_NAME}${lineHeightClassName}${extraClassNames}" style="left:${this._lineNumbersLeft}px;width:${this._lineNumbersWidth}px;">${renderLineNumber}</div>`;
+          output[lineIndex] = (mapped === void 0 ? "" : `<div class="line-numbers inline-original-number${lineHeightClassName}" style="left:${this._lineNumbersLeft}px;width:${originalWidth}px;">${mapped}</div>`) + `<div class="${_LineNumbersOverlay.CLASS_NAME}${lineHeightClassName}${extraClassNames}" style="left:${this._lineNumbersLeft + originalWidth}px;width:${this._lineNumbersWidth - originalWidth}px;">${renderLineNumber}</div>`;
         }
         this._renderResult = output;
       }
@@ -45766,8 +45850,9 @@ var init_viewLines2 = __esm({
       static {
         this.HORIZONTAL_EXTRA_PX = 30;
       }
-      constructor(context, viewGpuContext, linesContent) {
+      constructor(context, viewGpuContext, linesContent, nativeVertical = false) {
         super(context);
+        this.nativeVertical = nativeVertical;
         const conf81 = this._context.configuration;
         const options2 = this._context.configuration.options;
         const fontInfo = options2.get(
@@ -46248,7 +46333,7 @@ var init_viewLines2 = __esm({
         this._linesContent.setLayerHinting(this._canUseLayerHinting);
         this._linesContent.setContain("strict");
         const adjustedScrollTop = this._context.viewLayout.getCurrentScrollTop() - viewportData.bigNumbersDelta;
-        this._linesContent.setTop(-adjustedScrollTop);
+        this._linesContent.setTop(this.nativeVertical ? viewportData.bigNumbersDelta : -adjustedScrollTop);
         this._linesContent.setLeft(-this._context.viewLayout.getCurrentScrollLeft());
       }
       // --- width
@@ -46557,8 +46642,9 @@ var init_margin2 = __esm({
       static {
         this.OUTER_CLASS_NAME = "margin";
       }
-      constructor(context) {
+      constructor(context, nativeVertical = false) {
         super(context);
+        this.nativeVertical = nativeVertical;
         const options2 = this._context.configuration.options;
         const layoutInfo = options2.get(
           165
@@ -46612,7 +46698,7 @@ var init_margin2 = __esm({
         this._domNode.setLayerHinting(this._canUseLayerHinting);
         this._domNode.setContain("strict");
         const adjustedScrollTop = ctx.scrollTop - ctx.bigNumbersDelta;
-        this._domNode.setTop(-adjustedScrollTop);
+        this._domNode.setTop(this.nativeVertical ? ctx.bigNumbersDelta : -adjustedScrollTop);
         const height = Math.min(ctx.scrollHeight, 1e6);
         this._domNode.setHeight(height);
         this._domNode.setWidth(this._contentLeft);
@@ -59568,7 +59654,7 @@ var init_view = __esm({
         }
         this._scrollbar = new EditorScrollbar2(this._context, this._linesContent, this.domNode, this._overflowGuardContainer);
         this._viewParts.push(this._scrollbar);
-        this._viewLines = new ViewLines(this._context, this._viewGpuContext, this._linesContent);
+        this._viewLines = new ViewLines(this._context, this._viewGpuContext, this._linesContent, !!this._scrollbar.nativeViewport);
         if (this._viewGpuContext) {
           this._viewLinesGpu = this._instantiationService.createInstance(ViewLinesGpu, this._context, this._viewGpuContext);
         }
@@ -59596,7 +59682,7 @@ var init_view = __esm({
         }
         this._glyphMarginWidgets = new GlyphMarginWidgets(this._context);
         this._viewParts.push(this._glyphMarginWidgets);
-        const margin = new Margin(this._context);
+        const margin = new Margin(this._context, !!this._scrollbar.nativeViewport);
         margin.getDomNode().appendChild(this._viewZones.marginDomNode);
         margin.getDomNode().appendChild(marginViewOverlays.getDomNode());
         margin.getDomNode().appendChild(this._glyphMarginWidgets.domNode);
@@ -59625,7 +59711,12 @@ var init_view = __esm({
         this._linesContent.appendChild(this._viewLines.getDomNode());
         this._linesContent.appendChild(this._contentWidgets.domNode);
         this._linesContent.appendChild(this._viewCursors.getDomNode());
-        this._overflowGuardContainer.appendChild(margin.getDomNode());
+        if (this._scrollbar.nativeViewport) {
+          this._overflowGuardContainer.domNode.appendChild(this._scrollbar.nativeViewport);
+          this._scrollbar.nativeSpacer.appendChild(margin.getDomNode().domNode);
+        } else {
+          this._overflowGuardContainer.appendChild(margin.getDomNode());
+        }
         this._overflowGuardContainer.appendChild(this._scrollbar.getDomNode());
         if (this._viewGpuContext) {
           this._overflowGuardContainer.appendChild(this._viewGpuContext.canvas);
@@ -98057,6 +98148,22 @@ var init_diffEditorViewZones = __esm({
                 const marginDomNode2 = document.createElement("div");
                 marginDomNode2.className = "inline-deleted-margin-view-zone";
                 applyFontInfo(marginDomNode2, renderOptions.fontInfo);
+                if (!this._options.inlineViewHideOriginalLineNumbers.read(reader) && this._editors.modified.getOption(
+                  76
+                  /* EditorOption.lineNumbers */
+                ).renderType !== 0) {
+                  const width2 = this._editors.originalObs.layoutInfoDecorationsLeft.read(reader);
+                  const left = this._editors.modified.getLayoutInfo().lineNumbersLeft;
+                  let row = 0;
+                  for (const [i2, count] of result.viewLineCounts.entries()) {
+                    const label = document.createElement("div");
+                    label.className = "line-numbers inline-original-number";
+                    label.style.cssText = `position:absolute;text-align:right;left:${left}px;width:${width2}px;top:${row * modLineHeight}px;height:${modLineHeight}px;line-height:${modLineHeight}px`;
+                    label.textContent = String(a.originalRange.startLineNumber + i2);
+                    marginDomNode2.appendChild(label);
+                    row += count;
+                  }
+                }
                 if (this._options.renderIndicators.read(reader)) {
                   for (let i2 = 0; i2 < result.heightInLines; i2++) {
                     const marginElement = document.createElement("div");
@@ -98193,6 +98300,9 @@ var init_diffEditorViewZones = __esm({
           this._editors.modified.getScrollTop()
         ));
         this._register(autorun((reader) => {
+          if (!this._options.renderSideBySide.read(reader)) {
+            return;
+          }
           const newScrollTopModified = this._originalScrollTop.read(reader) - (this._originalScrollOffsetAnimated.read(void 0) - this._modifiedScrollOffsetAnimated.read(reader)) - (this._originalTopPadding.read(void 0) - this._modifiedTopPadding.read(reader));
           if (newScrollTopModified !== this._editors.modified.getScrollTop()) {
             this._editors.modified.setScrollTop(
@@ -98203,6 +98313,9 @@ var init_diffEditorViewZones = __esm({
           }
         }));
         this._register(autorun((reader) => {
+          if (!this._options.renderSideBySide.read(reader)) {
+            return;
+          }
           const newScrollTopOriginal = this._modifiedScrollTop.read(reader) - (this._modifiedScrollOffsetAnimated.read(void 0) - this._originalScrollOffsetAnimated.read(reader)) - (this._modifiedTopPadding.read(void 0) - this._originalTopPadding.read(reader));
           if (newScrollTopOriginal !== this._editors.original.getScrollTop()) {
             this._editors.original.setScrollTop(
@@ -103980,13 +104093,8 @@ var init_diffEditorWidget = __esm({
             modifiedWidth = fullWidth - modifiedLeft - overviewRulerPartWidth;
           } else {
             gutterLeft = 0;
-            const shouldHideOriginalLineNumbers = this._options.inlineViewHideOriginalLineNumbers.read(reader);
             originalLeft = gutterWidth;
-            if (shouldHideOriginalLineNumbers) {
-              originalWidth = 0;
-            } else {
-              originalWidth = Math.max(5, this._editors.originalObs.layoutInfoDecorationsLeft.read(reader));
-            }
+            originalWidth = 0;
             modifiedLeft = gutterWidth + originalWidth;
             modifiedWidth = fullWidth - modifiedLeft - overviewRulerPartWidth;
           }
@@ -104022,6 +104130,40 @@ var init_diffEditorWidget = __esm({
         this._register(bindContextKey(EditorContextKeys.hasChanges, this._contextKeyService, (reader) => (this._diffModel.read(reader)?.diff.read(reader)?.mappings.length ?? 0) > 0));
         this._editors = this._register(this._instantiationService.createInstance(DiffEditorEditors, this.elements.original, this.elements.modified, this._options, codeEditorWidgetOptions, (i2, c, o, o2) => this._createInnerEditor(i2, c, o, o2)));
         this._register(bindContextKey(EditorContextKeys.diffEditorOriginalWritable, this._contextKeyService, (reader) => this._options.originalEditable.read(reader)));
+        this._register(autorun((reader) => {
+          const preference = this._options.editorOptions.read(reader).lineNumbers ?? "on";
+          const modified = typeof preference === "object" ? preference.modified : preference;
+          if (this._options.renderSideBySide.read(reader) || this._options.inlineViewHideOriginalLineNumbers.read(reader) || modified === "off") {
+            this._editors.modified.updateOptions({ lineNumbers: modified });
+            return;
+          }
+          const mappings = this._diffModel.read(reader)?.diff.read(reader)?.mappings;
+          const trueInline = this._options.useTrueInlineDiffRendering.read(reader);
+          const width2 = this._editors.originalObs.layoutInfoDecorationsLeft.read(reader);
+          this._editors.modified.updateOptions({ lineNumbers: { modified, width: width2, originalLine: (line) => {
+            if (!mappings) {
+              return void 0;
+            }
+            let lo = 0, hi = mappings.length;
+            while (lo < hi) {
+              const mid = lo + hi >>> 1;
+              if (mappings[mid].lineRangeMapping.modified.startLineNumber <= line) {
+                lo = mid + 1;
+              } else {
+                hi = mid;
+              }
+            }
+            if (!lo) {
+              return line;
+            }
+            const m = mappings[lo - 1].lineRangeMapping;
+            if (line < m.modified.endLineNumberExclusive) {
+              const candidate = m.original.startLineNumber + line - m.modified.startLineNumber;
+              return trueInline && allowsTrueInlineDiffRendering(m) && candidate < m.original.endLineNumberExclusive ? candidate : void 0;
+            }
+            return line + m.original.endLineNumberExclusive - m.modified.endLineNumberExclusive;
+          } } });
+        }));
         this._register(bindContextKey(EditorContextKeys.diffEditorModifiedWritable, this._contextKeyService, (reader) => !this._options.readOnly.read(reader)));
         this._register(bindContextKey(EditorContextKeys.diffEditorOriginalUri, this._contextKeyService, (reader) => this._diffModel.read(reader)?.model.original.uri.toString() ?? ""));
         this._register(bindContextKey(EditorContextKeys.diffEditorModifiedUri, this._contextKeyService, (reader) => this._diffModel.read(reader)?.model.modified.uri.toString() ?? ""));
@@ -104077,7 +104219,7 @@ var init_diffEditorWidget = __esm({
         this._accessibleDiffViewer = derivedDisposable(this, (reader) => this._instantiationService.createInstance(readHotReloadableExport(AccessibleDiffViewer, reader), this.elements.accessibleDiffViewer, this._accessibleDiffViewerVisible, (visible, tx) => this._accessibleDiffViewerShouldBeVisible.set(visible, tx), this._options.onlyShowAccessibleDiffViewer.map((v) => !v), this._rootSizeObserver.width, this._rootSizeObserver.height, this._diffModel.map((m, r) => m?.diff.read(r)?.mappings.map((m2) => m2.lineRangeMapping)), new AccessibleDiffViewerModelFromEditors(this._editors))).recomputeInitiallyAndOnChange(this._store);
         const visibility = this._accessibleDiffViewerVisible.map((v) => v ? "hidden" : "visible");
         this._register(applyStyle(this.elements.modified, { visibility }));
-        this._register(applyStyle(this.elements.original, { visibility }));
+        this._register(applyStyle(this.elements.original, { visibility: derived((reader) => this._options.renderSideBySide.read(reader) ? visibility.read(reader) : "hidden") }));
         this._createDiffEditorContributions();
         this._codeEditorService.addDiffEditor(this);
         this._register(toDisposable(() => {
@@ -190885,7 +191027,7 @@ var ZoneWidget = class {
     return 0;
   }
   _onViewZoneTop(top) {
-    this.domNode.style.top = top + "px";
+    this.domNode.style.top = (this.nativeMarkerParent ? top + this.editor.getScrollTop() : top) + "px";
   }
   _onViewZoneHeight(height) {
     this.domNode.style.height = `${height}px`;
@@ -190990,6 +191132,10 @@ var ZoneWidget = class {
       this._viewZone.id = accessor.addZone(this._viewZone);
       this._overlayWidget = new OverlayWidgetDelegate(WIDGET_ID + this._viewZone.id, this.domNode);
       this.editor.addOverlayWidget(this._overlayWidget);
+      if (this.domNode.querySelector(".marker-widget")) {
+        this.nativeMarkerParent = this.editor.getDomNode()?.querySelector(".te2-mobile-scroll-content");
+        this.nativeMarkerParent?.appendChild(this.domNode);
+      }
     });
     this._updateSashEnablement();
     if (this.container && this.options.showFrame) {
