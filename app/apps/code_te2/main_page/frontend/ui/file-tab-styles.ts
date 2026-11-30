@@ -64,8 +64,8 @@ export const FILE_TAB_STYLES = `
     background-color: var(--explorer-active-file-accent, #facc15);
     transition: background-color 140ms ease-out, opacity 140ms ease-out;
   }
-  :root[data-te2-active-area="secondary"] [data-editor-area="primary"] .fe-file-tab::after,
-  :root:not([data-te2-active-area="secondary"]) [data-editor-area="secondary"] .fe-file-tab::after {
+  :root:is([data-te2-mobile-editor-owner="secondary"],:not([data-te2-mobile-editor-owner])[data-te2-active-area="secondary"]) [data-editor-area="primary"] .fe-file-tab::after,
+  :root:is([data-te2-mobile-editor-owner="primary"],:not([data-te2-mobile-editor-owner]):not([data-te2-active-area="secondary"])) [data-editor-area="secondary"] .fe-file-tab::after {
     background-color: color-mix(in srgb, var(--explorer-active-file-accent, #facc15) 70%, black);
     opacity: .86;
   }

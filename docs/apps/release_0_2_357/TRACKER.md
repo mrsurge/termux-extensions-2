@@ -872,7 +872,13 @@ deferred shell-execution section is carried from .356, not the entire old plan.
   including selected tabs in unfocused panes; animate opening and switching
   tabs, respecting reduced motion without changing focus or file state.
 - [x] Mobile: tab taps switch semantic pane with IME dismissed.
-- [ ] Compare GeckoView and Chromium gesture/explicit reopen behavior separately.
+- [x] Compared native and JS scrolling in GeckoView and Chromium; Pixel Chrome
+  lab verified dismissal with a focused, movable caret and explicit reopen.
+- [ ] Live-accept shared dismissal guard: Back, tap a tab, scroll the other
+  pane, verify the bright underline and keyboard control follow the overlay,
+  then reopen there or exit to an outside input. Verify native IME events
+  and browser viewport fallback.
+  Landscape overlay mode is a separate future experiment, not a guard requirement.
 - [ ] Next mypyc investigation: compare ccache inputs for generated
   __native_app___apps___code_te2___app_intent_pipe.c and bytearray_extra_ops.c
   across a controlled rebuild without clearing the cache.

@@ -12,7 +12,7 @@ export function syncReadOnlyInputMode(
     if (!textarea) return;
     const readOnlyOption = monacoRef && monacoRef.editor && monacoRef.editor.EditorOption ? monacoRef.editor.EditorOption.readOnly : undefined;
     const readOnly = !!editor.getOption(readOnlyOption);
-    textarea.setAttribute('inputmode', readOnly ? 'none' : 'text');
     if (readOnly && textarea === docRef.activeElement) textarea.blur();
+    textarea.setAttribute('inputmode', readOnly || textarea.hasAttribute('data-te2-ime-guard') ? 'none' : 'text');
   } catch (_) {}
 }

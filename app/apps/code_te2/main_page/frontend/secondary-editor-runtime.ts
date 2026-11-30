@@ -166,7 +166,7 @@ const STYLE = `
 .te2-secondary-editor-menu {
   -webkit-app-region: no-drag;
 }
-.te2-secondary-editor button:not(.fe-menu-btn, .fe-file-tab-close),
+.te2-secondary-editor button:not(.fe-menu-btn, .fe-file-tab-close, .te2-mobile-special-key),
 .te2-secondary-pane-restore {
   display: inline-grid;
   place-items: center;
@@ -180,8 +180,8 @@ const STYLE = `
   background: transparent;
   font: inherit;
 }
-.te2-secondary-editor button:not(.fe-menu-btn, .fe-file-tab-close):hover,
-.te2-secondary-editor button:not(.fe-menu-btn, .fe-file-tab-close):focus-visible,
+.te2-secondary-editor button:not(.fe-menu-btn, .fe-file-tab-close, .te2-mobile-special-key):hover,
+.te2-secondary-editor button:not(.fe-menu-btn, .fe-file-tab-close, .te2-mobile-special-key):focus-visible,
 .te2-secondary-pane-restore:hover,
 .te2-secondary-pane-restore:focus-visible {
   border-color: #3d444d;

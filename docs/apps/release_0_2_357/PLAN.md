@@ -398,6 +398,11 @@ panel, navigation, or lost preview state. Do not introduce pinned previews.
 
 ### Editor focus colors and tab motion
 
+Future experiment: let a native scroll container own touch scrolling while
+feeding its offsets into Monaco's existing view layout. Compare fast flings,
+wrapped/folded lines, view zones, minimap, and programmatic reveal; do not
+replace scrolling as part of the IME guard.
+
 After Markdown preview destinations are complete, distinguish focused and
 blurred main/second editor panes and their selected tabs. Keep inactive tabs
 distinct from a selected tab in an unfocused pane; do not change file ownership

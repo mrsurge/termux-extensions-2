@@ -39,6 +39,7 @@ export function initPanelsAndDrawer(deps: Dependencies) {
   const consoleCollapseBtn = document.getElementById('console-collapse-btn');
   if (consoleCollapseBtn) consoleCollapseBtn.addEventListener('click', () => terminal.close());
   deps.mobileSecondEditor?.attachDrawer({
+    isOpen: () => terminal.isOpen(),
     open: () => terminal.openDrawer(),
     close: () => terminal.close(),
   });

@@ -1,3 +1,4 @@
+import { isMobileUserAgent } from './mobile-user-agent.ts';
 import type {
   SyntheticEditorKey,
   SyntheticKeyModifiers,
@@ -48,6 +49,7 @@ export function setMobileEditorOwner(
   role: MobileEditorRole,
 ): void {
   if (ownerByWindow.get(win) === role) return;
+  if (isMobileUserAgent(win.navigator)) win.document.documentElement.dataset.te2MobileEditorOwner = role;
   ownerByWindow.set(win, role);
   win.dispatchEvent(new CustomEvent(MOBILE_EDITOR_OWNER_EVENT, {
     detail: { role },
@@ -72,7 +74,7 @@ export function bindMobileEditorFocusCapture(
   let disposed = false;
   const claimFocus = (): void => {
     if (disposed) return;
-    if (currentMobileEditorOwner(win) === role) return;
+    if (ownerByWindow.get(win) === role) return;
     publishMobileEditorFocus(win, role);
   };
   target.addEventListener('pointerdown', claimFocus, true);

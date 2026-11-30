@@ -125,9 +125,6 @@ const INLINE_EDITOR_HOST_STYLE = `
   flex: 0 0 auto;
   margin-left: auto;
 }
-.fe-editor-container > .te2-mobile-editor-overlay-with-keyboard-recovery {
-  right: 66px;
-}
 :root.vs {
   --te2-overlay-border: #b9b9b9;
   --te2-overlay-label: #595959;
@@ -155,7 +152,7 @@ const INLINE_EDITOR_HOST_STYLE = `
   z-index: 35;
 }
 @supports ((backdrop-filter: blur(4px)) or (-webkit-backdrop-filter: blur(4px))) {
-  :root:not(.hc-black):not(.hc-light) :is(.te2-mobile-editor-overlay, .fe-editor-container) .te2-mobile-special-key-overlay-trigger {
+  :root:not(.hc-black):not(.hc-light) :is(.te2-mobile-editor-overlay, .fe-editor-container, [data-te2-working-editor-host]) .te2-mobile-special-key-overlay-trigger {
     -webkit-backdrop-filter: blur(4px);
     backdrop-filter: blur(4px);
   }
@@ -168,6 +165,7 @@ const INLINE_EDITOR_HOST_STYLE = `
   width: 19px; height: 19px; vertical-align: middle; pointer-events: none;
   fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linejoin: round; stroke-linecap: round;
 }
+:root:not([data-te2-ime-guarded]) .te2-android-keyboard-recovery { display:none !important; }
 @media (prefers-reduced-motion: no-preference) {
   @supports (transition-behavior: allow-discrete) {
     .te2-mobile-editor-overlay {

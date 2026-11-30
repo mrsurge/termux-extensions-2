@@ -1695,140 +1695,64 @@ test('TextMate projection revisions dispose stale providers and reinstall from t
   assert.ok(models[0].resetTokenizationCalls >= 1);
 });
 
-test('Android Gecko keyboard recovery synchronously restores focus', async () => {
-  const {
-    isAndroidGeckoRuntime,
-    recoverAndroidKeyboard,
-    resolveAndroidKeyboardRecoveryHost,
-  } = await importTypeScript(
-    'monaco_editor/editor_android_keyboard_recovery_utils.ts',
-  );
-  const calls = [];
-  const input = {
-    disabled: false,
-    readOnly: false,
-    inputMode: 'text',
-    blur: () => { calls.push('blur'); },
-    focus: () => { calls.push('focus'); },
-  };
-  const editor = {
-    getDomNode: () => ({
-      querySelector: () => input,
-    }),
-  };
-  assert.equal(recoverAndroidKeyboard(editor), true);
-  assert.deepEqual(calls, ['blur', 'focus']);
-
-  assert.equal(isAndroidGeckoRuntime('Mozilla/5.0 Android Chrome/140'), false);
-  assert.equal(
-    isAndroidGeckoRuntime(
-      'Mozilla/5.0 (Android 16; Mobile; rv:144.0) Gecko/144.0 Firefox/144.0',
-    ),
-    true,
-  );
-
-  const stableHost = {};
-  const monacoOwnedDom = {
-    closest: (selector) => selector === '#editor-frame' ? stableHost : null,
-  };
-  assert.equal(
-    resolveAndroidKeyboardRecoveryHost(monacoOwnedDom),
-    stableHost,
-  );
-});
-
-test('Android IME dismissal transfers the active editor to the toolbar', async () => {
-  const {
-    bindAndroidImeDismissal,
-    ANDROID_IME_DISMISSED_EVENT,
-    releaseAndroidEditorFocus,
-  } = await importTypeScript(
-    'monaco_editor/editor_android_ime_dismissal_utils.ts',
-  );
-  const calls = [];
-  const input = {};
-  const toolbarButton = {
-    tagName: 'BUTTON',
-    focus: () => {
-      calls.push(['toolbar-focus']);
-      doc.activeElement = toolbarButton;
-    },
-  };
-  const doc = {
-    activeElement: input,
-    getElementById: (id) => id === 'menu-file-btn' ? toolbarButton : null,
-  };
-  const editor = {
-    hasTextFocus: () => true,
-    getDomNode: () => ({
-      closest: (selector) => selector === '#editor-frame' ? {} : null,
-      querySelector: () => input,
-    }),
-  };
-
-  assert.equal(releaseAndroidEditorFocus(editor, doc), true);
-  assert.deepEqual(calls, [['toolbar-focus']]);
-  assert.equal(doc.activeElement, toolbarButton);
-  calls.length = 0;
-  doc.activeElement = input;
-  let focusAttempts = 0;
-  toolbarButton.focus = () => {
-    focusAttempts += 1;
-    calls.push(['toolbar-focus', focusAttempts]);
-    if (focusAttempts > 1) doc.activeElement = toolbarButton;
-  };
-  const listeners = new Map();
-  const frames = new Map();
-  const cancelledFrames = [];
-  let nextFrameId = 1;
-  const win = {
-    location: { search: '?gv_native=1&te2_renderer=cefrium' },
-    document: doc,
-    addEventListener: (eventName, listener) => listeners.set(eventName, listener),
-    removeEventListener: (eventName, listener) => {
-      if (listeners.get(eventName) === listener) listeners.delete(eventName);
-    },
-    requestAnimationFrame: (callback) => {
-      const frameId = nextFrameId++;
-      frames.set(frameId, callback);
-      return frameId;
-    },
-    cancelAnimationFrame: (frameId) => {
-      cancelledFrames.push(frameId);
-      frames.delete(frameId);
-    },
-  };
-  const binding = bindAndroidImeDismissal(editor, win);
-  assert.ok(binding);
-  listeners.get(ANDROID_IME_DISMISSED_EVENT)();
-  assert.equal(focusAttempts, 1);
-  assert.equal(doc.activeElement, input);
-  assert.equal(frames.size, 1);
-  frames.get(1)();
-  assert.equal(focusAttempts, 2);
-  assert.equal(doc.activeElement, toolbarButton);
-
-  doc.activeElement = input;
-  listeners.get(ANDROID_IME_DISMISSED_EVENT)();
-  assert.equal(frames.size, 2);
-  binding.dispose();
-  assert.deepEqual(cancelledFrames, [2]);
-  assert.equal(listeners.has(ANDROID_IME_DISMISSED_EVENT), false);
-  let subscribed = 0;
-  let unsubscribed = 0;
-  delete win.location;
-  win.electromux = {virtualKeyboard: {subscribe() {
-    assert.ok(listeners.has(ANDROID_IME_DISMISSED_EVENT));
-    subscribed++;
-    return () => unsubscribed++;
-  }}};
-  bindAndroidImeDismissal(editor, win).dispose();
-  assert.deepEqual([subscribed, unsubscribed], [1, 1]);
-  win.electromux.virtualKeyboard.subscribe = () => { throw Error('unavailable'); };
-  const fallback = bindAndroidImeDismissal(editor, win);
-  assert.ok(listeners.has(ANDROID_IME_DISMISSED_EVENT));
-  fallback.dispose();
-
+test('pane IME guard follows Monaco remounts on native and viewport dismissal without focusing the toolbar', async () => {
+  const { Window } = await import('happy-dom');
+  const { bindAndroidImeDismissal, reopenMobileEditorKeyboard } = await importTypeScript('monaco_editor/editor_android_ime_dismissal_utils.ts');
+  const win = new Window({url:'https://localhost/'});
+  Object.defineProperty(win.navigator, 'userAgent', {value:'Android Mobile'});
+  const doc=win.document;
+  doc.body.innerHTML='<section data-te2-working-editor-host><div class="monaco-editor"><textarea class="inputarea" inputmode="text"></textarea></div></section>'.repeat(2);
+  const panes=[...doc.querySelectorAll('section')], inputs=panes.map(p=>p.querySelector('textarea'));
+  const vp=new win.EventTarget();
+  Object.assign(vp,{width:430,height:900,scale:1});
+  Object.defineProperty(win,'visualViewport',{value:vp});
+  let subscriptions=0;
+  const changeHeight=h=>{vp.height=h;vp.dispatchEvent(new win.Event('resize'));};
+  for (const native of [false,true]){
+    if(native)win.electromux={virtualKeyboard:{subscribe(){subscriptions++;return ()=>subscriptions--}}};
+    const bindings=panes.map(p=>bindAndroidImeDismissal(p,win));
+    const guarded=()=>doc.documentElement.hasAttribute('data-te2-ime-guarded');
+    const dismiss=()=>native?win.dispatchEvent(new win.Event('te2:android-ime-dismissed')):changeHeight(900);
+    for(const i of [0,1]){
+      const oldRoot=panes[i].querySelector('.monaco-editor');
+      const replacement=oldRoot.cloneNode(true);
+      oldRoot.replaceWith(replacement);
+      assert.equal(oldRoot.isConnected,false);
+      inputs[i]=replacement.querySelector('textarea');
+      inputs[i].focus();
+      changeHeight(550);
+      if(native){
+        changeHeight(900);assert.ok(!guarded());
+        dismiss();assert.ok(!guarded(),'a delayed dismissal is not an open/close pair for this pane');
+        win.dispatchEvent(new win.Event('te2:android-ime-opened'));
+      }
+      dismiss();
+      assert.equal(doc.activeElement,inputs[i]); assert.equal(inputs[i].inputMode,'none');
+      assert.ok(guarded());
+      const tab=doc.createElement('button');tab.dataset.editorArea='secondary';doc.body.append(tab);tab.focus();
+      assert.ok(guarded(),'tab focus does not enable IME');
+      for (const cls of ['te2-mobile-second-window-trigger','te2-secondary-editor-collapse']) {
+        const control=doc.createElement('button'), glyph=doc.createElement('span');
+        control.className=cls;control.append(glyph);doc.body.append(control);
+        glyph.dispatchEvent(new win.PointerEvent('pointerdown',{bubbles:true}));control.focus();
+        assert.ok(guarded(),cls+' must preserve dismissal, even outside the overlay');
+        control.remove();
+      }
+      inputs[1-i].focus();
+      assert.equal(inputs[1-i].inputMode,'none','other editor is already guarded');
+      if(i===0) {
+        reopenMobileEditorKeyboard(panes[1-i]);
+        assert.equal(doc.activeElement,inputs[1-i]);
+      } else {
+        const outside=doc.createElement('input'); doc.body.append(outside);outside.focus();
+      }
+      tab.remove();
+      assert.ok(!guarded()); assert.equal(inputs[i].inputMode,'text');
+    }
+    for(const binding of bindings)binding.dispose();
+    assert.equal(subscriptions,0);assert.equal(doc.querySelector('button'),null);
+  }
+  await win.happyDOM.close();
 });
 
 test('WBA startup tracing is bounded and does not initiate connections or expose RPC params', async () => {

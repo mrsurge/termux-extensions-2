@@ -3435,8 +3435,8 @@ There are three distinct layers:
    - A horizontally scrollable translucent action rail preserves editor focus
      and exposes hover, touch context, cut/copy/paste, and the
      client-owned Second Window shortcut. Save is pinned at the opposite edge
-     and reserves Gecko's existing keyboard-recovery slot when that control is
-     present. Save publishes the same `editor.host.save` action used by Ctrl+S.
+     and reserves the keyboard-recovery slot only while the dismissal guard
+     is active. Save publishes the same `editor.host.save` action used by Ctrl+S.
      The rail's Ctrl control collapses or reveals the dock and auxiliary actions;
      it is not a second modifier authority. Each Monaco document owns a local
      rail in its own DOM realm; only the focused editor's rail is rendered, so
@@ -4844,17 +4844,16 @@ editor ownership, a resumed/focused app page, and hidden native Tools chrome.
 Aggregate browser/subframe loading is not a lifecycle reset or readiness gate.
 
 The native client dispatches one event into the deepest focused same-origin
-document. Code TE2 transfers DOM focus from Monaco's exact Android textarea to
-the real File toolbar button with `preventScroll`; one next-animation-frame
-reconciliation repeats that transfer only if Chromium retained/reclaimed the
-textarea during IME teardown. Cefrium's UI IPC callback updates only native
-ownership/filter state: it never calls `restartInput` or `showSoftInput`.
-This is the inverse of GeckoView's explicit keyboard recovery: a later direct
-Monaco tap follows Chromium's ordinary focus path and summons the IME again.
-Initial/repeated hidden states, show and visible-to-visible resize animations,
-lifecycle transitions, GeckoView, and cross-origin documents do not
-participate. There is no IME polling, viewport inference, synthetic click,
-native focus sink/query, timer loop, or alternate fallback path.
+document. The owning working editor temporarily sets its focused textarea to
+`inputmode="none"` rather than focusing the File button. The guard is not
+read-only and does not move the caret. Working panes in the same document
+share the guard through tab switches and Monaco remounts. The recovery button
+travels in the active overlay beside Save. Leaving the editor workspace
+restores the previous input modes; only explicit keyboard recovery blurs and refocuses
+it in the button's click handler. Electromux supplies native IME visibility;
+on mobile browsers without a native signal, the guard uses a keyboard-sized
+shrink and recovery of the same-origin **top-level visual viewport**.
+Drawer size is not a signal, and the guard does not opt into overlay mode.
 
 ### Cefrium CDP-over-ADB investigation workflow
 

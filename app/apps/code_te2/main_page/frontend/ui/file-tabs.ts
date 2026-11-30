@@ -1,4 +1,6 @@
 import { isUnknownArray } from '../../../src/rpc/value-types.ts';
+import { publishMobileEditorFocus } from '../../../src/mobile-input/editor-special-key-bridge.ts';
+import { isMobileUserAgent } from '../../../src/mobile-input/mobile-user-agent.ts';
 import { hasElectronSidebarMenu, openElectronMenuAt } from '../sidebar-shortcuts/electron-sidebar-menu.ts';
 import { getIcon as getFileIcon, renderIcon } from '/static/js/file_icons.js';
 
@@ -446,6 +448,8 @@ export function createFileTabsController(deps: FileTabsControllerDeps) {
       return;
     }
     try {
+      const win = deps.track.ownerDocument?.defaultView;
+      if (win && isMobileUserAgent(win.navigator)) publishMobileEditorFocus(win, deps.otherWindow==='Main'?'secondary':'primary');
       await deps.openFile(entry.path, options);
     } catch (error) {
       if (disposed) return;

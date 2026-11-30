@@ -1,4 +1,6 @@
 import { runEditCommand } from './editor_command_utils.ts';
+import { createRecoveryButton } from './editor_android_keyboard_recovery_utils.ts';
+import { reopenMobileEditorKeyboard } from './editor_android_ime_dismissal_utils.ts';
 import {
   TERMINAL_SPECIAL_KEY_FOCUS_EVENT,
   dispatchSyntheticEditorKey,
@@ -294,12 +296,12 @@ export function bindMobileEditorSpecialKeys(
   const overlayRight = doc.createElement('div');
   overlayRight.className = 'te2-mobile-editor-overlay-right';
   overlayLeft.append(trigger, hover, context, cut, copy, paste);
-  overlayRight.append(saveTrigger);
+  const keyboard = createRecoveryButton(doc);
+  keyboard.addEventListener('pointerdown', e => e.preventDefault());
+  keyboard.addEventListener('mousedown', e => e.preventDefault());
+  keyboard.addEventListener('click', () => reopenMobileEditorKeyboard(host));
+  overlayRight.append(keyboard, saveTrigger);
   overlay.append(overlayLeft, overlayRight);
-  overlay.classList.toggle(
-    'te2-mobile-editor-overlay-with-keyboard-recovery',
-    Boolean(host.querySelector('.te2-android-keyboard-recovery')),
-  );
 
   const secondWindowShortcut = editorContainer.querySelector<HTMLElement>(
     '.te2-mobile-second-window-trigger',

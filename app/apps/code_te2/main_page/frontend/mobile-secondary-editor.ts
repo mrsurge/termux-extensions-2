@@ -34,6 +34,7 @@ interface ElectronMarkerWindow extends Window {
 }
 
 interface MobileSecondaryEditorDrawer {
+  isOpen(): boolean;
   open(): unknown;
   close(): unknown;
 }
@@ -152,8 +153,8 @@ export function createMobileSecondaryEditorController(
     'te2-mobile-second-window-trigger',
   ].join(' ');
   shortcut.textContent = 'Ⅱ';
-  shortcut.title = 'Open Second Window';
-  shortcut.setAttribute('aria-label', 'Open Second Window');
+  shortcut.title = 'Toggle Second Window';
+  shortcut.setAttribute('aria-label', shortcut.title);
   shortcut.hidden = true;
   const editorContainer = options.root.querySelector<HTMLElement>('.fe-editor-container');
   const placeShortcut = (): void => {
@@ -564,6 +565,11 @@ export function createMobileSecondaryEditorController(
     event.stopPropagation();
   });
   shortcut.addEventListener('click', () => {
+    if (isMobileLayout() && drawer?.isOpen() && options.tab?.classList.contains('active')) {
+      setMobileEditorOwner(window, 'primary');
+      closeDrawer();
+      return;
+    }
     dismissed = false;
     updateVisibility();
     void Promise.resolve(drawer?.open()).then(() => {

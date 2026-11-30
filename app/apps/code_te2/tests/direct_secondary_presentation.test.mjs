@@ -120,13 +120,29 @@ async function fixture({ waitSnapshot = false, native = false, electronLayout = 
   }else{
     controller=api.createMobileSecondaryEditorController({root,container,desktopHost:win.document.getElementById('desktop-host'),tab,toast:message=>toasts.push(message),
       electronMode:electronLayout ? async mode=>nativeModes.push(mode) : undefined});
-    controller.attachDrawer({open(){},close(){}});
+    controller.attachDrawer({isOpen:()=>false,open(){},close(){}});
   }
   return {api,win,root,container,tab,primary,controller,toasts,settle,finishSnapshot,nativeListeners,nativeModes,
     async close(){controller.destroy();api.disposeInlineEditorHost(primary);win.happyDOM.abort();
       for(const[key,value]of saved){if(value===undefined)delete globalThis[key];else Object.defineProperty(globalThis,key,{configurable:true,writable:true,value});}
     }};
 }
+
+test('mobile II closes only an open second-editor drawer and reopens without dropping tabs', async () => {
+  const f=await fixture();
+  try {
+    let open=false;
+    f.controller.attachDrawer({isOpen:()=>open,open(){open=true},close(){open=false}});
+    await f.controller.open('/project','/project/a.ts');
+    const toggle=f.root.querySelector('.te2-mobile-second-window-trigger');
+    f.tab.classList.remove('active');
+    open=true;toggle.click();await f.settle(()=>f.tab.classList.contains('active'));
+    assert.equal(open,true,'switch from another tab without closing');
+    toggle.click();assert.equal(open,false);
+    toggle.click();await f.settle(()=>open && !f.container.hidden);
+    assert.ok(f.container.querySelector('[data-path="/project/a.ts"]'));
+  } finally { await f.close(); }
+});
 
 test('Electron moves its externally owned content between the grid and portrait drawer',async()=>{
   const f=await fixture({electronLayout:true});try{

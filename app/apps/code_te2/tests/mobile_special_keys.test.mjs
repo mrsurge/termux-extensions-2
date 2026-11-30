@@ -116,6 +116,7 @@ class FakeElement extends EventTarget {
     this.parentElement = null;
     this.children = [];
     this.attributes = new Map();
+    this.dataset = {};
     this.classList = new FakeClassList(this);
     this.hidden = false;
     this.id = "";
@@ -210,6 +211,7 @@ class FakeDocument extends EventTarget {
     this.defaultView = null;
     this.hidden = false;
     this.head = new FakeElement("head", this);
+    this.documentElement = new FakeElement("html", this);
     this.body = new FakeElement("body", this);
     const appendToHead = this.head.append.bind(this.head);
     this.head.appendChild = (child) => {
@@ -635,6 +637,7 @@ test("captures secondary focus at the persistent editor frame", async () => {
 
   fixture.host.dispatchEvent(pointerEvent("pointerdown"));
   assert.equal(currentMobileEditorOwner(fixture.win), "secondary");
+  assert.equal(fixture.win.document.documentElement.dataset.te2MobileEditorOwner, "secondary");
   assert.equal(focusEvents, 1);
 
   fixture.host.dispatchEvent(new Event("focusin", { bubbles: true }));
@@ -955,7 +958,7 @@ test("provides two-row navigation, persistent selection, and Ctrl lock", async (
     overlay.classList.contains(
       "te2-mobile-editor-overlay-with-keyboard-recovery",
     ),
-    true,
+    false, // Space is reserved by CSS only while the guard button is visible.
   );
   assert.equal(findButton(overlay, "Toggle selection (Shift)"), null);
   assert.equal(rows.length, 2);

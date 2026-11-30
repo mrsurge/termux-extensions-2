@@ -2,7 +2,6 @@ import { bindSaveKeyCommand } from './editor_rpc_save_key_utils.ts';
 import type { EditorReadinessState } from './editor_renderer_context.ts';
 import { bindFocusRelay } from './editor_rpc_focus_relay_utils.ts';
 import { bindVendoredCtrlHelperFocus } from './editor_mobile_ctrl_helper_utils.ts';
-import { bindAndroidKeyboardRecovery } from './editor_android_keyboard_recovery_utils.ts';
 import { bindAndroidImeDismissal } from './editor_android_ime_dismissal_utils.ts';
 import { bindMobileEditorSpecialKeys, type MobileEditorInputBinding } from './editor_mobile_special_keys_utils.ts';
 import {
@@ -67,7 +66,6 @@ export function createEditorRpcHostActionRuntime(
   let projectSwitchedUnsubscribe: (() => void) | null = null;
   let focusDisposable: DisposableLike | null = null;
   let mobileCtrlDisposable: DisposableLike | null = null;
-  let androidKeyboardRecoveryDisposable: DisposableLike | null = null;
   let androidImeDismissalDisposable: DisposableLike | null = null;
   let mobileSpecialKeysDisposable: DisposableLike | null = null;
   const readiness = (): EditorReadinessState => deps.getReadinessState?.() ?? deps.getWindow();
@@ -181,31 +179,13 @@ export function createEditorRpcHostActionRuntime(
     }
   }
 
-  function bindKeyboardRecovery(): void {
-    try {
-      androidKeyboardRecoveryDisposable?.dispose?.();
-      androidKeyboardRecoveryDisposable = null;
-
-      const editor = resolveActiveEditor();
-      if (!editor) return;
-      androidKeyboardRecoveryDisposable = bindAndroidKeyboardRecovery(
-        editor,
-        deps.getWindow(),
-      );
-    } catch (error) {
-      console.warn('[android_keyboard_recovery] bind failed', error);
-    }
-  }
-
   function bindNativeImeDismissal(): void {
     try {
-      androidImeDismissalDisposable?.dispose?.();
-      androidImeDismissalDisposable = null;
-
-      const editor = resolveActiveEditor();
-      if (!editor) return;
+      if (androidImeDismissalDisposable) return;
+      const binding = deps.getMobileInputBinding?.();
+      if (!binding?.host) return;
       androidImeDismissalDisposable = bindAndroidImeDismissal(
-        editor,
+        binding.host,
         deps.getWindow(),
       );
     } catch (error) {
@@ -238,7 +218,6 @@ export function createEditorRpcHostActionRuntime(
     bindSaveKey();
     bindFocus();
     bindMobileCtrlHelper();
-    bindKeyboardRecovery();
     bindNativeImeDismissal();
     bindMobileSpecialKeys();
   }
@@ -253,7 +232,6 @@ export function createEditorRpcHostActionRuntime(
         adapterStateUnsubscribe, projectSwitchingUnsubscribe, projectSwitchedUnsubscribe,
         () => focusDisposable?.dispose?.(),
         () => mobileCtrlDisposable?.dispose?.(),
-        () => androidKeyboardRecoveryDisposable?.dispose?.(),
         () => androidImeDismissalDisposable?.dispose?.(),
         () => mobileSpecialKeysDisposable?.dispose?.(),
       ];
@@ -263,7 +241,7 @@ export function createEditorRpcHostActionRuntime(
           console.warn('[editor_rpc_host_actions] dispose failed', error);
         }
       }
-      focusDisposable = mobileCtrlDisposable = androidKeyboardRecoveryDisposable = null;
+      focusDisposable = mobileCtrlDisposable = null;
       androidImeDismissalDisposable = mobileSpecialKeysDisposable = null;
     },
   };
