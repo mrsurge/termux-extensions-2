@@ -10,6 +10,7 @@ import { isUnknownArray } from '../../../src/rpc/value-types.ts';
 // - Iframe stack lifecycle (lazy/eager) with framework app start-before-load
 
 import { EXPLORER_RPC_METHODS } from "../../../src/explorer/rpc/contract.ts";
+import { createPlacementQueue } from "./placement-queue.ts";
 import { generateUuid } from '../uuid.ts';
 import { extensionSurfaceReady } from './surface-readiness.ts';
 import { applySidebarWindowIdentity, readSidebarWindowIdentity, type SidebarWindowIdentity } from './qualified-identity.ts';
@@ -183,7 +184,7 @@ interface ElectronNativeSurfaceEntry {
   loaded: boolean;
   presentationId: string;
   version: string;
-  placePromise: Promise<boolean> | null;
+  place: ReturnType<typeof createPlacementQueue>;
 }
 
 interface ElectronSidebarSurfaceEvent {
@@ -1675,6 +1676,11 @@ export function initSidebarShortcuts(
       sc.key === activeKey &&
       _presentationModeForHost(_normStr(sc.host_id)) === "embedded" &&
       drawer?.classList.contains("open") &&
+      // A native overlay cannot follow the CSS slide. Reveal it at the final
+      // position, not a clamped sliver on the edge of the app window.
+      (!drawer.closest(".layout-mobile") || Math.abs(new DOMMatrixReadOnly(
+        getComputedStyle(drawer).transform.replace(/^none$/, ""),
+      ).m41) < 0.5) &&
       document.visibilityState === "visible" &&
       !document.querySelector('.fe-modal[aria-hidden="false"]') &&
       !document.querySelector("#fe-agent-dd.show")
@@ -1689,8 +1695,8 @@ export function initSidebarShortcuts(
     const bridge = _electronSurfaceBridge();
     if (!bridge || !_usesElectronPersistentSurface(sc)) return false;
     if (!_extensionSurfaceReady(sc)) return false;
-    if (entry.placePromise) return await entry.placePromise;
-    const pending = (async () => {
+    return entry.place.submit(async () => {
+      if (_electronNativeSurfaceMap.get(sc.key) !== entry) return false;
       if (!entry.url) {
         const rawUrl = _shortcutFrameUrl(sc, null);
         if (!rawUrl) return false;
@@ -1701,7 +1707,7 @@ export function initSidebarShortcuts(
           true,
         );
       }
-      if (!_extensionSurfaceReady(sc)) return false;
+      if (!_extensionSurfaceReady(sc) || _electronNativeSurfaceMap.get(sc.key) !== entry) return false;
       const result = await bridge.placeSidebarSurface(
         _detachedSurfaceDescriptor(sc, entry.url, entry.presentationId),
         _nativeSurfaceBounds(entry),
@@ -1712,16 +1718,10 @@ export function initSidebarShortcuts(
       }
       entry.loaded = true;
       return true;
-    })()
-      .catch((error: unknown) => {
+    }).catch((error: unknown) => {
         toast(errorMessage(error, "Failed to place extension surface"));
         return false;
-      })
-      .finally(() => {
-        entry.placePromise = null;
       });
-    entry.placePromise = pending;
-    return await pending;
   }
 
   function _scheduleElectronNativeSurfacePlacement(): void {
@@ -1734,7 +1734,7 @@ export function initSidebarShortcuts(
       )?.key || "";
       for (const sc of shortcuts) {
         const entry = _electronNativeSurfaceMap.get(sc.key);
-        if (!entry?.loaded) continue;
+        if (!entry || (!entry.loaded && !entry.place.pending && sc.key !== activeKey)) continue;
         void _placeElectronNativeSurface(
           sc,
           entry,
@@ -4258,7 +4258,7 @@ export function initSidebarShortcuts(
             loaded: false,
             presentationId: _electronNativePresentationId(sc),
             version: shortcutVersion(sc.version),
-            placePromise: null,
+            place: createPlacementQueue(),
           };
           _electronNativeSurfaceMap.set(sc.key, nativeEntry);
           if (_isAppDockEntry(sc)) {
@@ -4382,7 +4382,7 @@ export function initSidebarShortcuts(
     for (const sc of eager) {
       const nativeEntry = _electronNativeSurfaceMap.get(sc.key);
       if (nativeEntry) {
-        void _placeElectronNativeSurface(sc, nativeEntry, false);
+        if (sc.key !== activeKey && !nativeEntry.loaded) void _placeElectronNativeSurface(sc, nativeEntry, false);
         continue;
       }
       const entry = _iframeMap.get(sc.key);
@@ -5538,6 +5538,11 @@ export function initSidebarShortcuts(
       );
       _nativeSurfaceResizeObserver.observe(sidebarIframeStack);
       const drawer = document.getElementById("agent-drawer");
+      const finishSlide = (event: TransitionEvent) => {
+        if (event.target === drawer && event.propertyName === "transform") _scheduleElectronNativeSurfacePlacement();
+      };
+      drawer?.addEventListener("transitionend", finishSlide);
+      drawer?.addEventListener("transitioncancel", finishSlide);
       if (drawer) _nativeSurfaceResizeObserver.observe(drawer);
       _nativeSurfaceMutationObserver?.disconnect();
       _nativeSurfaceMutationObserver = new MutationObserver(
@@ -5572,6 +5577,8 @@ export function initSidebarShortcuts(
         "beforeunload",
         () => {
           _nativeSurfaceResizeObserver?.disconnect();
+          drawer?.removeEventListener("transitionend", finishSlide);
+          drawer?.removeEventListener("transitioncancel", finishSlide);
           window.removeEventListener("code-te2:pane-bounds-changed", _scheduleElectronNativeSurfacePlacement);
           _nativeSurfaceMutationObserver?.disconnect();
         },

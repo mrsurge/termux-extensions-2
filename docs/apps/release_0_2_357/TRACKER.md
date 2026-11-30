@@ -857,6 +857,15 @@ deferred shell-execution section is carried from .356, not the entire old plan.
 - [ ] Live: start a server that needs terminal input before listening, inspect
   its preview, then exit and verify only its routes and preview disappear.
 - [→] Broader sharing and palette scope moved to the .358 plan.
+- [x] Implement serialized, latest-intent sidebar placement, reconcile drawer
+  transition completion/cancellation, and retain native bounds while hidden.
+- [x] Portrait sidebar extension placement fix live-tested and accepted by the user.
+- [ ] Replace built-in Markdown preview toolbar action icon and reveal sidebar
+  on launch. Add Markdown tab preview destinations: sidebar, second window,
+  and detached sidebar window where supported.
+- [ ] Activate the clicked Markdown tab in its owning editor; reuse the one
+  following preview across focus and destination changes. Diagnose repeat-open
+  about:blank ERR_FAILED and verify same-destination activation is idempotent.
 - [ ] Audit existing package/archive/picker/launcher integration; approve the
   install UX and package-validation/atomic-install/registry-refresh contract.
 - [ ] Implement user-consented file/ZIP app installation and open flow; test

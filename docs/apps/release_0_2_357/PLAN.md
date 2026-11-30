@@ -376,6 +376,26 @@ terminal profiles, not VS Code extension-contributed terminal profiles.
 project-authored terminal profiles, command palette, and other unlisted
 terminal/profile enhancements. No new terminal service or PTY migration.
 
+### Sidebar extension placement and Markdown preview destinations (before app installation)
+
+First stabilize persistent extension views in the portrait sidebar: closing the
+drawer hides the native surface without resizing or reloading its document.
+Reopening reconciles the latest requested placement at the settled drawer bounds.
+Verify rapid close/reopen and switching from another app to a preview.
+
+Then replace only code-server's built-in Markdown preview toolbar action in the
+editor menubar with a recognizable preview SVG or codicon. Activation reveals
+the sidebar. Add **Preview in Sidebar**, **Preview in Second Window**, and
+**Preview in Detached Window** to Markdown tab menus in either editor; the last
+destination uses the existing sidebar detach path on supported clients.
+
+Treat the built-in preview as one following panel: activate the clicked tab in
+its owning editor before launching or revealing the preview, and let the normal
+WBA active-editor notification update the document. If already open, move the
+same presentation only when the destination changes; otherwise reveal/focus it.
+Trace repeat-open `ERR_FAILED (-2) loading 'about:blank'` and verify no duplicate
+panel, navigation, or lost preview state. Do not introduce pinned previews.
+
 ### Third-party second-root app package installation UX
 
 Second-root discovery, manifests, shellspec/lifecycle and registry refresh

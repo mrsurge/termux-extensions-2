@@ -591,10 +591,9 @@ export class DetachedSidebarSurfaceRegistry {
       maxHeight,
       Math.max(0, Math.round(relative.height * zoom)),
     );
-    entry.view.setBounds({ x, y, width, height });
-    entry.view.setVisible(
-      entry.embeddedVisible && width > 0 && height > 0 && !entry.loadPromise,
-    );
+    const visible = entry.embeddedVisible && width > 0 && height > 0 && !entry.loadPromise;
+    if (visible) entry.view.setBounds({ x, y, width, height });
+    entry.view.setVisible(visible);
   }
 
   #closeAndDispose(entry: SidebarSurfaceEntry, notify: boolean): void {

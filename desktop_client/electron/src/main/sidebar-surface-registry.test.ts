@@ -33,7 +33,8 @@ class View {
   setBackgroundColor() {}
   visibility: boolean[] = [];
   setVisible(visible: boolean) { this.visibility.push(visible); }
-  setBounds() {}
+  bounds: Electron.Rectangle | null = null;
+  setBounds(bounds: Electron.Rectangle) { this.bounds = bounds; }
 }
 class Window extends EventEmitter {
   static all: Window[] = [];
@@ -130,10 +131,16 @@ test("detached minimize uses only the authenticated chrome owner and preserves r
     "te2-desktop:sidebar-surface-event",
     { type: "focused", hostId: "host", surfaceId: "embedded", presentationId: "p3" },
   ]]);
-  await registry.place(embedded, bounds, false);
+  const visibleBounds = embeddedView.bounds;
+  await registry.place(embedded, { ...bounds, x: 800, width: 0 }, false);
   assert.equal(embeddedView.visibility.at(-1), false);
+  assert.equal(embeddedView.bounds, visibleBounds, "hidden sidebar does not squash the live document");
   embeddedContents.emit("focus");
   assert.equal(app.sent.length, 1, "hidden content cannot claim foreground");
+  await registry.place(embedded, bounds, true);
+  assert.equal(embeddedView.visibility.at(-1), true);
+  assert.equal(embeddedView.bounds?.width, bounds.width);
+  assert.equal(View.all.length, 3, "reopening must reuse the original native view");
   await registry.place({ ...embedded, presentationId: "p4" }, bounds, true);
   embeddedContents.emit("focus");
   assert.equal(app.sent.length, 1, "replaced content cannot claim foreground");
