@@ -7,6 +7,7 @@ type KeyboardHostWindow = Window & { electromux?: { virtualKeyboard?: { subscrib
 interface WorkspaceGuard {
   apply: Set<() => void>;
   active: boolean;
+  keyboardVisible: boolean;
 }
 const workspaces = new WeakMap<Document, WorkspaceGuard>();
 function setGuard(doc: Document, state: WorkspaceGuard, active: boolean): void {
@@ -29,7 +30,7 @@ export function reopenMobileEditorKeyboard(host: HTMLElement): void {
 export function bindAndroidImeDismissal(host: HTMLElement, win: KeyboardHostWindow = window): {dispose(): void} | null {
   if (!isMobileUserAgent(win.navigator)) return null;
   const doc = host.ownerDocument;
-  const state = workspaces.get(doc) ?? {active:false, apply:new Set<() => void>()};
+  const state = workspaces.get(doc) ?? {active:false, keyboardVisible:false, apply:new Set<() => void>()};
   workspaces.set(doc,state);
   const current = (): HTMLTextAreaElement | null => {
     const input = doc.activeElement;
@@ -68,6 +69,32 @@ export function bindAndroidImeDismissal(host: HTMLElement, win: KeyboardHostWind
     if (input && !input.readOnly && !input.disabled && input.inputMode!=='none') setGuard(doc,state,true);
   }
   function clear(): void {setGuard(doc,state,false);}
+  let pendingHold: {editor: Element; keyboardOpen: boolean} | null = null;
+  const elementType = (doc.defaultView ?? window).Element;
+  function touchDown(event: PointerEvent): void {
+    pendingHold = null;
+    if (event.pointerType !== 'touch' || !event.isPrimary || !(event.target instanceof elementType)) return;
+    const editor = event.target.closest('.view-lines')?.closest('.monaco-editor');
+    if (!editor || editor.closest('[data-te2-working-editor-host]') !== host) return;
+    pendingHold = {editor, keyboardOpen:state.keyboardVisible && !state.active};
+    // Suppress compatibility mouse focus on the painted text. Do not cancel
+    // touchstart/touchmove: native panning and Monaco's tap recognizer own those.
+    if (event.cancelable) event.preventDefault();
+  }
+  function forgetHold(): void { pendingHold = null; }
+  function wordHold(event: Event): void {
+    const hold = pendingHold;
+    forgetHold();
+    if (!hold || !(event.target instanceof elementType) || event.target.closest('.monaco-editor') !== hold.editor) return;
+    const input = hold.editor.querySelector<HTMLTextAreaElement>('textarea.inputarea');
+    if (!input || input.disabled || input.readOnly) return;
+    if (!hold.keyboardOpen) setGuard(doc,state,true);
+    if (doc.activeElement !== input) input.focus({preventScroll:true});
+  }
+  host.addEventListener('pointerdown',touchDown,true);
+  host.addEventListener('pointerup',forgetHold,true);
+  host.addEventListener('pointercancel',forgetHold,true);
+  host.addEventListener('-monaco-gesturehold',wordHold,true);
   function departed(event: FocusEvent): void {if(event.target===nativeInput) nativeInput=null;}
   function outside(event: Event): void {
     if (!state.active) return;
@@ -86,10 +113,12 @@ export function bindAndroidImeDismissal(host: HTMLElement, win: KeyboardHostWind
   const cefrium = host.dataset.te2NativeRenderer === 'cefrium' || new URLSearchParams(win.location.search).get('te2_renderer') === 'cefrium';
   let unsubscribe: (() => void) | undefined;
   const nativeOpened = () => {
+    state.keyboardVisible = true;
     const input = current();
     nativeInput = input === doc.activeElement ? input : null;
   };
   const nativeDismissed = () => {
+    state.keyboardVisible = false;
     if (!unsubscribe || (nativeInput && nativeInput === doc.activeElement)) arm();
     nativeInput = null;
   };
@@ -97,7 +126,7 @@ export function bindAndroidImeDismissal(host: HTMLElement, win: KeyboardHostWind
   win.addEventListener(ANDROID_IME_DISMISSED_EVENT,nativeDismissed);
   try { unsubscribe = win.electromux?.virtualKeyboard?.subscribe(); } catch { /* use viewport */ }
   let detachViewport = () => {};
-  if (!cefrium && !unsubscribe) {
+  if (!unsubscribe) {
     let top: Window | null = null, vp: VisualViewport | null = null;
     try { top = win.top; vp = top?.visualViewport ?? null; } catch { /* No reliable outer viewport. */ }
     if (vp && top) {
@@ -108,9 +137,13 @@ export function bindAndroidImeDismissal(host: HTMLElement, win: KeyboardHostWind
       const update = () => {
         if (Math.abs(width-viewport.width)>24 || Math.abs(scale-viewport.scale)>.025) { reset(); return; }
         const input = current(), shrink = base-viewport.height;
-        if (input && doc.activeElement === input && shrink>200) shownFor=input;
+        if (shrink>200) {
+          state.keyboardVisible=true;
+          if (input && doc.activeElement === input) shownFor=input;
+        }
         if (shrink<90) {
-          if (shownFor && shownFor===input && doc.activeElement===input) arm();
+          state.keyboardVisible=false;
+          if (!cefrium && shownFor && shownFor===input && doc.activeElement===input) arm();
           shownFor=null;
         }
         base=Math.max(base,viewport.height);
@@ -127,6 +160,10 @@ export function bindAndroidImeDismissal(host: HTMLElement, win: KeyboardHostWind
     }
   }
   return {dispose(){
+    host.removeEventListener('pointerdown',touchDown,true);
+    host.removeEventListener('pointerup',forgetHold,true);
+    host.removeEventListener('pointercancel',forgetHold,true);
+    host.removeEventListener('-monaco-gesturehold',wordHold,true);
     state.apply.delete(apply);
     observer.disconnect();
     for (const [input,original] of saved) restore(input,original);

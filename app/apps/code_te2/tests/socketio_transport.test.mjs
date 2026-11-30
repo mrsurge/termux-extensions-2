@@ -1713,6 +1713,17 @@ test('pane IME guard follows Monaco remounts on native and viewport dismissal wi
     const bindings=panes.map(p=>bindAndroidImeDismissal(p,win));
     const guarded=()=>doc.documentElement.hasAttribute('data-te2-ime-guarded');
     const dismiss=()=>native?win.dispatchEvent(new win.Event('te2:android-ime-dismissed')):changeHeight(900);
+    const lines=doc.createElement('div'); lines.className='view-lines';inputs[0].parentElement.append(lines);
+    const down=()=>lines.dispatchEvent(new win.PointerEvent('pointerdown',{bubbles:true,cancelable:true,pointerType:'touch',isPrimary:true}));
+    const hold=()=>lines.dispatchEvent(new win.Event('-monaco-gesturehold'));
+    down();hold();
+    assert.ok(guarded(),'a hold from hidden arms the guard before focusing');
+    assert.equal(doc.activeElement,inputs[0]);
+    reopenMobileEditorKeyboard(panes[0]);
+    if(native)win.dispatchEvent(new win.Event('te2:android-ime-opened'));else changeHeight(550);
+    let blurs=0;inputs[0].addEventListener('blur',()=>blurs++,{once:true});
+    down();hold();assert.equal(blurs,0);assert.ok(!guarded(),'hold preserves an open keyboard');
+    dismiss();reopenMobileEditorKeyboard(panes[0]);
     for(const i of [0,1]){
       const oldRoot=panes[i].querySelector('.monaco-editor');
       const replacement=oldRoot.cloneNode(true);
