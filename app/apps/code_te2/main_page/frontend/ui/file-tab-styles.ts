@@ -57,8 +57,27 @@ export const FILE_TAB_STYLES = `
   .fe-file-tab + .fe-file-tab { border-left: 0; }
   .fe-file-tab:hover { background: rgba(255, 255, 255, 0.06); }
   .fe-file-tab.active {
-    box-shadow: inset 0 -2px 0 var(--explorer-active-file-accent, #60a5fa);
     background: rgba(59, 130, 246, 0.12);
+  }
+  .fe-file-tab.active::after, .fe-file-tab.indicator-exit::after {
+    content: ''; position: absolute; pointer-events: none; inset: auto 7.5% 0; height: 2px;
+    background-color: var(--explorer-active-file-accent, #facc15);
+    transition: background-color 140ms ease-out, opacity 140ms ease-out;
+  }
+  :root[data-te2-active-area="secondary"] [data-editor-area="primary"] .fe-file-tab::after,
+  :root:not([data-te2-active-area="secondary"]) [data-editor-area="secondary"] .fe-file-tab::after {
+    background-color: color-mix(in srgb, var(--explorer-active-file-accent, #facc15) 70%, black);
+    opacity: .86;
+  }
+  @keyframes te2-tab-grow { from { transform: scaleX(0); } }
+  @keyframes te2-tab-leave { to { opacity: 0; } }
+  .fe-file-tab.indicator-enter::after { animation: te2-tab-grow 200ms ease-out; }
+  .fe-file-tab.indicator-exit::after { animation: te2-tab-leave 100ms ease-out forwards; }
+  .fe-file-tab.indicator-enter::after, .fe-file-tab.indicator-exit::after { animation-delay: inherit; }
+  .fe-file-tab-context-menu hr { border: 0; border-top: 1px solid var(--te2-menu-outline, #374151); margin: 3px 0; }
+  @media (prefers-reduced-motion: reduce) {
+    .fe-file-tab.active::after { animation: none; transition: none; }
+    .fe-file-tab.indicator-exit::after { display: none; }
   }
   .fe-file-tab.is-reordering {
     opacity: 0.78;

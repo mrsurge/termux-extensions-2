@@ -501,6 +501,43 @@ test('Electron secondary tab uses the native menu and moves the clicked document
   } finally { dom.restore(); }
 });
 
+test('touching even the selected tab activates its pane without requesting text focus', async () => {
+  const dom = installDom();
+  try {
+    const {createFileTabsController} = await importFileTabs();
+    for (const otherWindow of ['Main', 'Second']) {
+      const track = new FakeElement(), calls = [];
+      const tabs = createFileTabsController({viewport:new FakeElement(), track, otherWindow,
+        formatFileNameDisplay:name => name, resetToNewFile() {}, closeRecentFile:async () => {},
+        openFile:async (...args) => calls.push(args)});
+      tabs.broadcastOpenState({projectPath:'/p', recents:[{path:'/p/a',exists:true}],clientForeground:{path:'/p/a'}});
+      track.children[0].dispatchEvent(Object.assign(new Event('click'), {pointerType:'touch'}));
+      assert.deepEqual(calls,[['/p/a',{keyboard:false}]]);
+    }
+  } finally { dom.restore(); }
+});
+
+test('Show in Explorer targets an inactive tab without opening it and separates menu groups', async () => {
+  const dom = installDom();
+  try {
+    const {createFileTabsController} = await importFileTabs();
+    const track = new FakeElement(), calls = [];
+    window.te2Electron = {openSidebarMenu: async ({items}) => {
+      assert.deepEqual(items.map(i => i.id ?? i.type), ['open','move','separator','sidebar','separator','explorer']);
+      return {selectedId:'explorer'};
+    }};
+    const tabs = createFileTabsController({viewport:new FakeElement(), track,
+      formatFileNameDisplay:name => name, resetToNewFile() {}, closeRecentFile:async () => {},
+      openFile:async () => assert.fail('must not activate tab'), preview:async () => {}, openInOtherWindow:async () => {},
+      showInExplorer:async (...args) => calls.push(args)});
+    tabs.broadcastOpenState({projectPath:'/p', projectGeneration:3, revision:1,
+      recents:[{path:'/p/a.md', exists:true},{path:'/p/b.md', exists:true}], clientForeground:{path:'/p/a.md'}});
+    track.children[1].dispatchEvent(new Event('contextmenu',{cancelable:true}));
+    await new Promise(resolve => setImmediate(resolve));
+    assert.deepEqual(calls,[['/p/b.md','/p',3]]);
+  } finally { dom.restore(); }
+});
+
 test('Markdown preview activates the clicked tab before requesting its supported destination', async () => {
   const dom = installDom();
   try {

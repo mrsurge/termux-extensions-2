@@ -219,9 +219,17 @@
   position: relative; /* For ::after pseudo-element positioning */
 }
 
-.fe-tree-node.fe-active-file[data-kind="file"] {
-  /* Use an inset shadow instead of ::before so ::before can be reserved for other overlays. */
-  box-shadow: inset 0 -2px 0 var(--explorer-active-file-accent);
+.fe-tree-active-line, .fe-tree-leaving-line {
+  position: absolute; inset: auto 7.5% 0; height: 2px; pointer-events: none;
+  background: var(--explorer-active-file-accent);
+}
+@keyframes fe-tree-line-grow { from { transform: scaleX(0); } }
+@keyframes fe-tree-line-leave { to { opacity: 0; } }
+.fe-tree-active-line.enter { animation: fe-tree-line-grow 200ms ease-out; }
+.fe-tree-leaving-line { animation: fe-tree-line-leave 100ms ease-out forwards; }
+@media (prefers-reduced-motion: reduce) {
+  .fe-tree-active-line.enter { animation: none; }
+  .fe-tree-leaving-line { display: none; }
 }
 
 /* Make nested ul span the full width */

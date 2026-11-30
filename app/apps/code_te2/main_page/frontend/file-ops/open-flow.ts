@@ -7,6 +7,7 @@ import {
 } from '../../../src/diagnostics/latency-probe.ts';
 
 export interface OpenFileOptions {
+  source?: 'editor_tab';
   allowOverwrite?: boolean;
   forceRefresh?: boolean;
   line?: number | string | null;
@@ -89,6 +90,7 @@ export function createOpenFlowController(deps: OpenFlowControllerDeps) {
     if (Object.prototype.hasOwnProperty.call(options, 'focus')) {
       openRequestOptions.focus = Boolean(options.focus);
     }
+    if (options.source) openRequestOptions.source = options.source;
     if (Object.prototype.hasOwnProperty.call(options, 'scrollY') && typeof options.scrollY === 'string') {
       openRequestOptions.scroll_y = options.scrollY;
     }

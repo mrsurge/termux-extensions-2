@@ -73,6 +73,8 @@ export const UI_IPC_RPC_NOTIFICATIONS = {
   hostActiveFileChanged: 'ui.host.activeFile.changed',
   hostSecondEditorOpen: 'ui.host.secondEditor.open',
   markdownPreviewReveal: 'ui.host.markdownPreview.reveal',
+  explorerRevealFile: 'ui.host.explorer.revealFile',
+  editorAreaChanged: 'ui.host.editorArea.changed',
   openStateChanged: 'ui.openState.changed',
   fileTabsDecorationsChanged: 'ui.fileTabs.decorations.changed',
   projectSwitching: 'ui.project.switching',

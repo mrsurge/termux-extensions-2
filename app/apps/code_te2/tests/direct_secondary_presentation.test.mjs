@@ -229,7 +229,7 @@ test('secondary working tabs select through their own lane and close with backen
     track().querySelector('[data-path="/project/a.ts"]').click();
     await f.settle(()=>track().querySelector('.active')?.dataset.path==='/project/a.ts');
     const row=f.api.connections.at(-1);
-    assert.ok(row.calls.some(([method,p])=>method==='ui.host.file.open'&&p.path==='/project/a.ts'&&p.source==='secondary_editor_tab'&&p.focus===true));
+    assert.ok(row.calls.some(([method,p])=>method==='ui.host.file.open'&&p.path==='/project/a.ts'&&p.source==='editor_tab'&&p.focus!==true));
     const revision=f.api.testState.openState.editorPlacement.revision;
     f.api.gates.closeError='close cancelled';
     track().querySelector('[data-path="/project/a.ts"] .fe-file-tab-close').click();

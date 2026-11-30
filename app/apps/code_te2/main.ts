@@ -1148,6 +1148,8 @@ export default async function initFileEditor(rootEl: HTMLElement, api: HostApi, 
 
   installFileTabStyles();
   const fileTabsController = createFileTabsController({
+    showInExplorer: (path, projectPath, projectGeneration) => uiIpcConnections.requestUiIpc(
+      UI_IPC_RPC_METHODS.hostFileOpen, {path, projectPath, projectGeneration, tabAction:'showInExplorer'}, 8000),
     preview: (path, destination, projectPath, projectGeneration) => uiIpcConnections.requestUiIpc(
       UI_IPC_RPC_METHODS.hostFileOpen, {path, destination, projectPath, projectGeneration, tabAction:'markdownPreview'}, 40_000),
     viewport: fileTabsViewport,
@@ -1155,7 +1157,9 @@ export default async function initFileEditor(rootEl: HTMLElement, api: HostApi, 
     isActive: () => isEditorInputOwner(editorFrameEl),
     orderScope: `primary:${clientId}`,
     formatFileNameDisplay: (name: string) => formatFileNameDisplay(name),
-    openFile: (path: string, options?: { keyboard: boolean }) => openFile(path, options?.keyboard ? { focus: true, placeCursor: true } : {}),
+    openFile: (path: string, options?: { keyboard: boolean }) => openFile(path, {
+      source: 'editor_tab', ...(options ? { focus: options.keyboard, placeCursor: options.keyboard } : {}),
+    }),
     openInOtherWindow: (
       typeof electronSecondEditor?.openSecondEditor === 'function'
       || mobileSecondEditor.supported

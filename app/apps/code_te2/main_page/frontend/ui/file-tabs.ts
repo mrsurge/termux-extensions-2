@@ -19,6 +19,7 @@ interface FileTabDecoration {
 }
 
 interface FileTabsControllerDeps {
+  showInExplorer?: (path: string, project: string, generation: number) => Promise<unknown>;
   preview?: (path: string, destination: import('./preview-toolbar-intent.ts').PreviewDestination, project: string, generation: number) => Promise<unknown>;
   afterRender?(): void;
   viewport: HTMLElement;
@@ -285,6 +286,8 @@ export function createFileTabsController(deps: FileTabsControllerDeps) {
   let openRevision = 0;
   let projectGeneration = 0;
   let activePath = '';
+  let indicatorTransition: { from: string; started: number } | null = null;
+  deps.track.dataset.editorArea = deps.otherWindow === 'Main' ? 'secondary' : 'primary';
   let recents: RecentFileEntry[] = [];
   let decorations = new Map<string, FileTabDecoration>();
   let installed = false;
@@ -320,12 +323,17 @@ export function createFileTabsController(deps: FileTabsControllerDeps) {
       if (native && 'secondaryPanelAction' in bridge) items.push({type:'item', id:'secondary', label:'Open Preview in Second Window', enabled:true});
       if (native && 'detachSidebarSurface' in bridge) items.push({type:'item', id:'detached', label:'Open Preview in Detached Window', enabled:true});
     }
+    if (deps.showInExplorer) items.push({type:'item', id:'explorer', label:'Show in Explorer', enabled:true});
     if (!items.length) return;
+    const group = (id: string) => id === 'explorer' ? 'explorer' : id === 'open' || id === 'move' ? 'placement' : 'preview';
+    const grouped = items.flatMap((item, i): Array<typeof item | {type:'separator'}> =>
+      i && group(items[i - 1].id) !== group(item.id) ? [{type:'separator'}, item] : [item]);
     const report = (error: unknown) => deps.onError?.(error instanceof Error ? error.message : String(error));
     const select = async (id: string | null) => {
       if (disposed || project !== projectPath || generation !== projectGeneration
         || !recents.some(candidate => candidate.exists && candidate.path === entry.path)) return;
-      if (id === 'open' || id === 'move') await send?.(entry.path, id === 'move', project, generation, openRevision);
+      if (id === 'explorer') await deps.showInExplorer?.(entry.path, project, generation);
+      else if (id === 'open' || id === 'move') await send?.(entry.path, id === 'move', project, generation, openRevision);
       else if (id === 'sidebar' || id === 'secondary' || id === 'detached') {
         await deps.openFile(entry.path, {keyboard:true});
         if (!disposed && project === projectPath && generation === projectGeneration)
@@ -333,14 +341,18 @@ export function createFileTabsController(deps: FileTabsControllerDeps) {
       }
     };
     if (hasElectronSidebarMenu()) {
-      void openElectronMenuAt(clientX, clientY, items).then(select).catch(report);
+      void openElectronMenuAt(clientX, clientY, grouped).then(select).catch(report);
       return;
     }
     const menu = document.createElement('div');
     menu.className = 'fe-file-tab-context-menu';
     menu.setAttribute('role', 'menu');
     menu.setAttribute('aria-label', `Actions for ${entry.label}`);
-    for (const item of items) {
+    for (const item of grouped) {
+      if (item.type === 'separator') {
+        menu.appendChild(document.createElement('hr'));
+        continue;
+      }
       const button = document.createElement('button');
       button.type = 'button';
       button.setAttribute('role', 'menuitem');
@@ -427,14 +439,14 @@ export function createFileTabsController(deps: FileTabsControllerDeps) {
     deps.onActiveDraftChanged?.(activePath, decoration.hasDraft);
   }
 
-  async function openEntry(entry: RecentFileEntry): Promise<void> {
+  async function openEntry(entry: RecentFileEntry, options?: { keyboard: boolean }): Promise<void> {
     if (disposed) return;
     if (!entry.exists) {
       console.warn('[FileTabs] File does not exist:', entry.path);
       return;
     }
     try {
-      await deps.openFile(entry.path);
+      await deps.openFile(entry.path, options);
     } catch (error) {
       if (disposed) return;
       console.error('[FileTabs] Failed to open file:', error);
@@ -475,6 +487,8 @@ export function createFileTabsController(deps: FileTabsControllerDeps) {
 
   function render(): void {
     if (disposed) return;
+    const elapsed = indicatorTransition ? performance.now() - indicatorTransition.started : 200;
+    if (elapsed >= 200) indicatorTransition = null;
     const entries = visualEntries();
     closeContextMenu();
     deps.track.replaceChildren();
@@ -498,6 +512,11 @@ export function createFileTabsController(deps: FileTabsControllerDeps) {
       tab.setAttribute('aria-selected', entry.path === activePath ? 'true' : 'false');
       tab.tabIndex = entry.path === activePath ? 0 : -1;
       tab.classList.toggle('active', entry.path === activePath);
+      if (indicatorTransition) {
+        tab.classList.toggle('indicator-enter', entry.path === activePath);
+        tab.classList.toggle('indicator-exit', elapsed < 100 && entry.path === indicatorTransition.from);
+        tab.style.animationDelay = `-${elapsed}ms`;
+      }
       tab.classList.toggle('fe-file-tab--missing', !entry.exists);
       tab.classList.toggle('fe-draft', decoration?.hasDraft === true);
       const gitStatus = decoration?.gitStatus || '';
@@ -536,12 +555,12 @@ export function createFileTabsController(deps: FileTabsControllerDeps) {
       });
 
       tab.append(icon, label, diagnostic, close);
-      tab.addEventListener('click', () => {
+      tab.addEventListener('click', (event) => {
         if (suppressClickPath === entry.path) {
           suppressClickPath = '';
           return;
         }
-        void openEntry(entry);
+        void openEntry(entry, 'pointerType' in event && event.pointerType === 'touch' ? { keyboard: false } : undefined);
       });
       tab.addEventListener('contextmenu', (event) => {
         if (!entry.exists || (!deps.openInOtherWindow && !deps.preview)) return;
@@ -573,6 +592,9 @@ export function createFileTabsController(deps: FileTabsControllerDeps) {
     if (next.projectPath === projectPath && (next.projectGeneration < projectGeneration
       || (next.projectGeneration === projectGeneration && next.revision < openRevision))) return;
     openRevision = next.revision;
+    if (projectGeneration !== next.projectGeneration || projectPath !== next.projectPath) {
+      indicatorTransition = null;
+    }
     projectGeneration = next.projectGeneration;
     projectPath = next.projectPath;
     recents = next.recents;
@@ -588,7 +610,10 @@ export function createFileTabsController(deps: FileTabsControllerDeps) {
 
   function refreshClientForeground(state: unknown): void {
     if (disposed) return;
+    const previous = activePath;
     activePath = clientForegroundPath(state);
+    if (previous && previous !== activePath)
+      indicatorTransition = {from: previous, started: performance.now()};
     render();
     projectActiveDraftState();
     scheduleActiveTabReveal();

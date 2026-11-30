@@ -166,7 +166,7 @@ const STYLE = `
 .te2-secondary-editor-menu {
   -webkit-app-region: no-drag;
 }
-.te2-secondary-editor button:not(.fe-menu-btn),
+.te2-secondary-editor button:not(.fe-menu-btn, .fe-file-tab-close),
 .te2-secondary-pane-restore {
   display: inline-grid;
   place-items: center;
@@ -180,8 +180,8 @@ const STYLE = `
   background: transparent;
   font: inherit;
 }
-.te2-secondary-editor button:not(.fe-menu-btn):hover,
-.te2-secondary-editor button:not(.fe-menu-btn):focus-visible,
+.te2-secondary-editor button:not(.fe-menu-btn, .fe-file-tab-close):hover,
+.te2-secondary-editor button:not(.fe-menu-btn, .fe-file-tab-close):focus-visible,
 .te2-secondary-pane-restore:hover,
 .te2-secondary-pane-restore:focus-visible {
   border-color: #3d444d;
@@ -218,13 +218,6 @@ const STYLE = `
 .te2-secondary-editor[data-mode='detached']:has(.te2-secondary-menubar:not(:empty)) .te2-secondary-editor-menu-button { display: none; }
 .te2-secondary-editor[data-mode='detached'] .fe-file-tab {
   -webkit-app-region: no-drag;
-}
-.te2-secondary-editor .fe-file-tab-close {
-  display: block;
-  height: 100%;
-  padding: 0;
-  border-left: 1px solid rgba(255,255,255,.08);
-  border-radius: 0;
 }
 .te2-secondary-editor [hidden] { display: none !important; }
 .te2-secondary-editor-issues {
@@ -626,6 +619,8 @@ export async function bootSecondaryEditorRuntime(
   let replacementPending = false;
   const tabIdentity = options.rendererIdentity ?? getCodeTe2SocketIdentity();
   const tabs = createFileTabsController({
+    showInExplorer: (path, projectPath, projectGeneration) => connection.request(
+      UI_IPC_RPC_METHODS.hostFileOpen, {path, projectPath, projectGeneration, tabAction:'showInExplorer'}, 8000),
     preview: (path, destination, projectPath, projectGeneration) => connection.request(
       UI_IPC_RPC_METHODS.hostFileOpen, {path, destination, projectPath, projectGeneration, tabAction:'markdownPreview'}, 40_000),
     afterRender: () => panels?.syncTabs(),
@@ -641,11 +636,11 @@ export async function bootSecondaryEditorRuntime(
         { path, projectPath, projectGeneration, revision, focus: true, tabAction: move ? 'moveToMain' : 'openInMain' }, 12_000);
       if (!disposed) await requestHostState();
     },
-    openFile: async path => {
+    openFile: async (path, options) => {
       panels?.files();
       if (disposed || contentLifecycle.historical) return;
       await connection.request(UI_IPC_RPC_METHODS.hostFileOpen,
-        { path, source: 'secondary_editor_tab', focus: true }, 8_000);
+        { path, source: 'editor_tab', ...(options ? { focus: options.keyboard } : {}) }, 8_000);
       if (!disposed) await requestHostState();
     },
     closeRecentFile: async (path, revision, requestedProject, projectGeneration) => {
@@ -965,7 +960,9 @@ export async function bootSecondaryEditorRuntime(
     params: JsonObject,
   ): void {
     if (disposed) return;
-    if (method === UI_IPC_RPC_NOTIFICATIONS.extensionContributionsChanged) {
+    if (method === UI_IPC_RPC_NOTIFICATIONS.editorAreaChanged) {
+      root.ownerDocument.documentElement.dataset.te2ActiveArea = params.area === 'secondary' ? 'secondary' : 'primary';
+    } else if (method === UI_IPC_RPC_NOTIFICATIONS.extensionContributionsChanged) {
       historicalView?.updatePreferences(historicalPreferences, true);
     } else if (method === UI_IPC_RPC_NOTIFICATIONS.openStateChanged) {
       if (bootComplete && params.projectPath !== projectPath) return;

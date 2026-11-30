@@ -67,6 +67,32 @@ def select_editor_menu_renderer(requester_id: str) -> EditorRendererBinding:
     return _focus.select(requester_id)
 
 
+async def publish_editor_area(renderer_id: str) -> None:
+    from ..editor_renderer_bindings import editor_renderer_bindings
+    from ..ui_ipc.notifications import emit_ui_ipc_rpc_notification
+    owner = registered_editor_renderer_binding(renderer_id)
+    if owner is None:
+        return
+    area = _focus.select(owner.main_page_id).area
+    live = connected_editor_client_instance_ids()
+    recipients = {owner.main_page_id}
+    recipients.update(b.renderer_id for b in editor_renderer_bindings()
+                      if b.main_page_id == owner.main_page_id and b.renderer_id in live)
+    for recipient in recipients:
+        await emit_ui_ipc_rpc_notification("ui.host.editorArea.changed", {"area": area}, client_instance_id=recipient)
+
+
+async def activate_editor_area(renderer_id: str, *, reassert: bool = False) -> None:
+    """Claim pane presentation without issuing a browser or Monaco focus action."""
+    binding = registered_editor_renderer_binding(renderer_id)
+    if binding is None:
+        return
+    before = _focus.select(binding.main_page_id).area
+    record_editor_menu_focus(renderer_id)
+    if reassert or before != _focus.select(binding.main_page_id).area:
+        await publish_editor_area(renderer_id)
+
+
 def capture_editor_menu_target(requester_id: str) -> dict[str, object]:
     from ..stores import get_history_store
     from ..open_state_backend import read_client_foreground, read_sidecar_open_state

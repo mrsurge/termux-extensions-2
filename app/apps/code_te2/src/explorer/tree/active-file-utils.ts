@@ -50,25 +50,45 @@ export function createExplorerActiveFileUtils(
     return root;
   }
 
-  function applyActiveFileMarker(): void {
+  function mark(node: HTMLLIElement, animate: boolean): void {
+    node.classList.add('fe-active-file');
+    if (!node.querySelector('.fe-tree-active-line')) {
+      const line = node.ownerDocument.createElement('span');
+      line.className = 'fe-tree-active-line';
+      line.setAttribute('aria-hidden', 'true');
+      if (animate) line.classList.add('enter');
+      node.appendChild(line);
+    }
+  }
+
+  function applyActiveFileMarker(animate = false): void {
     const root = getTreeRoot();
     if (!root) return;
+    const activeRel = deps.getActiveFileRel();
     root
       .querySelectorAll<HTMLLIElement>('li.fe-tree-node.fe-active-file')
-      .forEach((node) => node.classList.remove('fe-active-file'));
-    const activeRel = deps.getActiveFileRel();
+      .forEach((node) => {
+        if (node.dataset.rel === activeRel) return;
+        node.classList.remove('fe-active-file');
+        const line = node.querySelector('.fe-tree-active-line');
+        if (line && animate && !window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+          line.className = 'fe-tree-leaving-line';
+          line.addEventListener('animationend', () => line.remove(), {once:true});
+        } else line?.remove();
+      });
     if (!activeRel) return;
     const node = queryFileNode(root, activeRel);
     if (node) {
-      node.classList.add('fe-active-file');
+      mark(node, animate);
     }
   }
 
   function setActiveFileRel(nextRel: string | null): void {
     const normalized =
       typeof nextRel === 'string' && nextRel.trim() ? nextRel : null;
+    const previous = deps.getActiveFileRel();
     deps.setActiveFileRelValue(normalized);
-    applyActiveFileMarker();
+    applyActiveFileMarker(!!previous && previous !== normalized);
   }
 
   function relFromAbsPath(absPath: string | null | undefined): string | null {
@@ -76,7 +96,7 @@ export function createExplorerActiveFileUtils(
     if (!absPath || !projectPath) return null;
     const root = String(projectPath).replace(/\\/g, '/');
     const normalized = String(absPath).replace(/\\/g, '/');
-    if (!normalized.startsWith(root)) return null;
+    if (normalized !== root && !normalized.startsWith(root.endsWith('/') ? root : root + '/')) return null;
     let rel = normalized.slice(root.length);
     if (rel.startsWith('/')) {
       rel = rel.slice(1);
@@ -127,8 +147,10 @@ export function createExplorerActiveFileUtils(
 
   async function scrollToActiveFile(
     options: ScrollToActiveFileOptions = {},
+    explicitRel?: string,
   ): Promise<void> {
-    const activeRel = deps.getActiveFileRel();
+    const activeRel = explicitRel ?? deps.getActiveFileRel();
+    const project = deps.getProjectPath();
     if (!activeRel) {
       if (!options.silent) deps.toast('No opened file to reveal');
       return;
@@ -141,14 +163,18 @@ export function createExplorerActiveFileUtils(
       if (!options.silent) deps.toast('Failed to expand tree');
       return;
     }
-    if (deps.getActiveFileRel() !== activeRel) return;
+    if (deps.getProjectPath() !== project || (!explicitRel && deps.getActiveFileRel() !== activeRel)) return;
     applyActiveFileMarker();
     const node = queryFileNode(root, activeRel);
     if (!node) {
       if (!options.silent) deps.toast('Opened file is not visible in the tree');
       return;
     }
-    node.scrollIntoView({ block: 'center', behavior: 'smooth' });
+    node.scrollIntoView({ block: 'center', behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
+    if (explicitRel && explicitRel !== deps.getActiveFileRel()) {
+      node.animate([{outline:'2px solid var(--explorer-active-file-accent)'}, {outline:'2px solid transparent'}],
+        {duration:window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : 650});
+    }
   }
 
   return {

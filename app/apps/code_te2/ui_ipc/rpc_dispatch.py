@@ -154,6 +154,15 @@ async def dispatch_ui_ipc_rpc_request(
                     or params.get("projectGeneration") != (current_project_generation(project) or 0)):
                 raise ValueError("Tab no longer belongs to this project")
             action = params["tabAction"]
+            if action == "showInExplorer":
+                from .notifications import emit_ui_ipc_rpc_notification
+                path = params.get("path")
+                placement = read_client_open_state(project, source_name, reason="tab_menu").get("editorPlacement")
+                if not isinstance(path, str) or not placement or path not in placement["paths"]:
+                    raise ValueError("Source tab is no longer open")
+                await emit_ui_ipc_rpc_notification("ui.host.explorer.revealFile",
+                    {"projectPath": project, "path": path}, client_instance_id=binding.main_page_id)
+                return {"ok": True}
             if action == "markdownPreview":
                 from ..workbench_adapter_shell_manager import adapter_rpc
                 from .notifications import emit_ui_ipc_rpc_notification
@@ -184,6 +193,9 @@ async def dispatch_ui_ipc_rpc_request(
             elif binding.area != "primary" or action != "moveToSecond":
                 raise ValueError("Invalid tab destination")
             return await handle_host_recent_file_close_request(params, source_name=source_name, move_only=True)
+        if params.get("source") == "editor_tab":
+            from ..host.editor_menu_target import activate_editor_area
+            await activate_editor_area(source_name, reassert=True)
         return await handle_host_open_request(
             params,
             source_name=source_name,

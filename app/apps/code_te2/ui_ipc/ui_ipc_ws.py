@@ -208,7 +208,7 @@ class UIIPCNamespace(NativeNamespace):
                 raise ConnectionRefusedError(str(exc)) from exc
             assert browser_identity is not None
             try:
-                bind_editor_renderer(
+                binding = bind_editor_renderer(
                     browser_identity["clientInstanceId"],
                     browser_identity.get("mainPageClientInstanceId", browser_identity["clientInstanceId"]),
                     browser_identity["clientRole"],
@@ -220,6 +220,9 @@ class UIIPCNamespace(NativeNamespace):
                 sid_text,
                 client_presentation_room(browser_identity["clientInstanceId"]),
             )
+            from ..host.editor_menu_target import select_editor_menu_renderer
+            await emit_ui_ipc_rpc_notification("ui.host.editorArea.changed",
+                {"area": select_editor_menu_renderer(binding.main_page_id).area}, to_sid=sid_text)
             await ns.save_session(
                 sid_text,
                 {

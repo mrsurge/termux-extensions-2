@@ -868,9 +868,14 @@ deferred shell-execution section is carried from .356, not the entire old plan.
 - [x] Live acceptance: activate a background Markdown tab in either editor;
   reuse the following preview across destinations and repeat invocations.
   With another sidebar app selected, the toolbar must foreground the preview.
-- [ ] After Markdown preview: main/second editor focus and blur colors,
+- [x] After Markdown preview: main/second editor focus and blur colors,
   including selected tabs in unfocused panes; animate opening and switching
   tabs, respecting reduced motion without changing focus or file state.
+- [x] Mobile: tab taps switch semantic pane with IME dismissed.
+- [ ] Compare GeckoView and Chromium gesture/explicit reopen behavior separately.
+- [ ] Next mypyc investigation: compare ccache inputs for generated
+  __native_app___apps___code_te2___app_intent_pipe.c and bytearray_extra_ops.c
+  across a controlled rebuild without clearing the cache.
 - [ ] Audit existing package/archive/picker/launcher integration; approve the
   install UX and package-validation/atomic-install/registry-refresh contract.
 - [ ] Implement user-consented file/ZIP app installation and open flow; test

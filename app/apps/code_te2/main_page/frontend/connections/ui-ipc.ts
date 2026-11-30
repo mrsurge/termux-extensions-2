@@ -402,6 +402,10 @@ export function createUiIpcConnections(deps: UiIpcConnectionsDeps) {
             dispatchWindowCustomEvent('code-te2:editor-diagnostics-counts', params);
           } else if (method === UI_IPC_RPC_NOTIFICATIONS.hostActiveFileChanged) {
             dispatchWindowCustomEvent('code-te2:active-file-changed', params);
+          } else if (method === UI_IPC_RPC_NOTIFICATIONS.editorAreaChanged) {
+            document.documentElement.dataset.te2ActiveArea = params.area === 'secondary' ? 'secondary' : 'primary';
+          } else if (method === UI_IPC_RPC_NOTIFICATIONS.explorerRevealFile) {
+            dispatchWindowCustomEvent('code-te2:explorer-reveal-file', params);
           } else if (method === UI_IPC_RPC_NOTIFICATIONS.markdownPreviewReveal) {
             dispatchWindowCustomEvent('code-te2:markdown-preview-reveal', params);
           } else if (method === UI_IPC_RPC_NOTIFICATIONS.hostSecondEditorOpen) {

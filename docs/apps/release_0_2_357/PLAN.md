@@ -405,6 +405,16 @@ or move focus to achieve the styling. Add subtle animations for opening a tab
 and switching the active tab in either editor. Respect reduced motion, and
 avoid replaying an opening animation on reload or background state updates.
 
+Treat a document tab tap as pane activation, not a request for text input.
+After the tab fixes, compare GeckoView and Chromium after IME dismissal:
+test direct taps, scrolling, widgets, single-handle drag, and explicit keyboard
+reopen in both panes before changing gesture policy.
+
+Next build investigation: preserve the existing mypyc/ccache cache and compare
+one generated native C miss with a runtime-helper hit across a controlled
+rebuild. Identify the first differing input (including generated headers,
+paths and compiler flags) before changing the build.
+
 ### Third-party second-root app package installation UX
 
 Second-root discovery, manifests, shellspec/lifecycle and registry refresh

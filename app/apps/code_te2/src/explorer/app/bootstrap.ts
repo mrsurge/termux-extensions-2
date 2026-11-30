@@ -1019,6 +1019,16 @@ export async function initExplorerUI(options: ExplorerUiInitOptions) {
 
   // Basic click handling: expand/collapse dirs, open files, open context menu
   if (treeElement) {
+    const revealFile = (event: Event) => {
+      const detail: unknown = event instanceof CustomEvent ? event.detail : null;
+      if (!isRecord(detail) || detail.projectPath !== explorerRuntimeState.getProjectPath() || typeof detail.path !== 'string') return;
+      const rel = relFromAbsPath(detail.path);
+      if (!rel) return;
+      explorerChromeController.toggleDrawer(true);
+      void explorerActiveFileUtils.scrollToActiveFile({}, rel);
+    };
+    window.addEventListener('code-te2:explorer-reveal-file', revealFile);
+    window.addEventListener('pagehide', () => window.removeEventListener('code-te2:explorer-reveal-file', revealFile), {once:true});
     explorerNameSearchController.bind(treeElement);
     const drawer = document.getElementById('fe-drawer');
     if (drawer) {
