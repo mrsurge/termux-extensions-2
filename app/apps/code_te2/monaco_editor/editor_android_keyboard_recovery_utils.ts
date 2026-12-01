@@ -1,5 +1,5 @@
 export function recoverAndroidKeyboard(
-  input: HTMLTextAreaElement,
+  input: HTMLInputElement | HTMLTextAreaElement,
 ): boolean {
   if (!input.isConnected || input.disabled || input.readOnly || input.inputMode === 'none') return false;
 

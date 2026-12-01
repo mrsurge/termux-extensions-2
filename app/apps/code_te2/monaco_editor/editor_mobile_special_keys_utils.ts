@@ -246,7 +246,9 @@ export function bindMobileEditorSpecialKeys(
 ): { dispose(): void } | null {
   const editorDom = editor.getDomNode?.();
   if (!editorDom) return null;
-  if (!isMobileUserAgent(win.navigator)) {
+  const standaloneSecondary = binding.role === 'secondary' && !!binding.host?.closest('.te2-secondary-editor')
+    && !binding.host.closest('.fe-root');
+  if (!standaloneSecondary && !isMobileUserAgent(win.navigator)) {
     return { dispose: bindQuickInputKeys(editor, editorDom.ownerDocument, () => false, () => {}) };
   }
   const host = binding.host ?? editorDom.closest<HTMLElement>('[data-te2-working-editor-host]')
@@ -325,11 +327,15 @@ export function bindMobileEditorSpecialKeys(
   const ctrl = createButton(doc, 'Ctrl', 'Control');
   const alt = createButton(doc, 'Alt', 'Alt');
   const select = createButton(doc, 'Sel', 'Toggle selection (Shift)');
-  const left = createButton(doc, '\u2190', 'Left');
-  const up = createButton(doc, '\u2191', 'Up');
-  const down = createButton(doc, '\u2193', 'Down');
-  const right = createButton(doc, '\u2192', 'Right');
-  primaryRow.append(ctrl, alt, select, left, up, down, right);
+  const arrow = (label: string, rotation: number) => {
+    const button = createButton(doc, '', label);
+    button.innerHTML = `<svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 13V3M4 7l4-4 4 4" transform="rotate(${rotation} 8 8)" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
+    return button;
+  };
+  const left = arrow('Left', 270);
+  const up = arrow('Up', 0);
+  const down = arrow('Down', 180);
+  const right = arrow('Right', 90);
 
   const tab = createButton(doc, 'Tab', 'Tab');
   const home = createButton(doc, 'Home', 'Home');
@@ -338,7 +344,8 @@ export function bindMobileEditorSpecialKeys(
   const shift = createButton(doc, 'Shift', 'Shift next key');
   const palette = createButton(doc, 'Cmd', 'Command Palette (Ctrl+Shift+P)');
   const escape = createButton(doc, 'Esc', 'Escape');
-  navigationRow.append(shift, tab, home, end, jump, palette, escape);
+  primaryRow.append(escape, shift, select, home, up, end, palette);
+  navigationRow.append(tab, ctrl, alt, left, down, right, jump);
   panel.append(primaryRow, navigationRow);
 
   const ctrlWindow = win as MobileSpecialKeysWindow;
@@ -687,7 +694,7 @@ export function bindMobileEditorSpecialKeys(
     }),
     bindPointerAction(escape, () => dispatchActiveKey({ key: 'Escape', code: 'Escape', keyCode: 27 })),
     bindPointerAction(trigger, () => {
-      if (role === 'secondary') {
+      if (role === 'secondary' && !standaloneSecondary) {
         requestMobileEditorPanelToggle(win, role);
         return;
       }
@@ -755,6 +762,7 @@ export function bindMobileEditorSpecialKeys(
   ];
 
   if (role === 'primary') appRoot?.append(panel);
+  else if (standaloneSecondary) editorContainer.append(panel);
   editorContainer.append(overlay);
   setPanelOpen(currentMobileEditorPanelState(win));
 

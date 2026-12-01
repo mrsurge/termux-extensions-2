@@ -412,6 +412,16 @@ test("gates the special-key UI from the mobile user agent", async () => {
   );
 });
 
+test('standalone secondary mounts its own key panel with a desktop user agent', async () => {
+  const { bindMobileEditorSpecialKeys } = await importTypeScript('monaco_editor/editor_mobile_special_keys_utils.ts');
+  const f = createEditorFixture('Mozilla/5.0 (X11; Linux x86_64)', 'secondary');
+  const binding = bindMobileEditorSpecialKeys(f.editor, f.win, null, { role: 'secondary', host: f.host });
+  try {
+    assert.ok(f.editorContainer.querySelector('.te2-mobile-special-key-trigger'));
+    assert.ok(f.editorContainer.querySelector('.te2-mobile-special-key-panel'));
+  } finally { binding.dispose(); }
+});
+
 test("repeats a captured pointer hold and cancels it deterministically", async () => {
   const {
     bindPointerHoldRepeat,
@@ -933,6 +943,10 @@ test("provides two-row navigation, persistent selection, and Ctrl lock", async (
   );
   const panel = fixture.appRoot.querySelector(".te2-mobile-special-key-panel");
   const rows = panel.querySelectorAll(".te2-mobile-special-key-row");
+  assert.deepEqual(Array.from(rows, row => Array.from(row.children, button => button.getAttribute('aria-label'))), [
+    ['Escape', 'Shift next key', 'Toggle selection (Shift)', 'Home', 'Up', 'End', 'Command Palette (Ctrl+Shift+P)'],
+    ['Tab', 'Control', 'Alt', 'Left', 'Down', 'Right', 'Go to Line (:)'],
+  ]);
   const ctrl = findButton(panel, "Control");
   const alt = findButton(panel, "Alt");
   const select = findButton(panel, "Toggle selection (Shift)");

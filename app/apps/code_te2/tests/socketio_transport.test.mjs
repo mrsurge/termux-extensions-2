@@ -1719,7 +1719,14 @@ test('pane IME guard follows Monaco remounts on native and viewport dismissal wi
     down();hold();
     assert.ok(guarded(),'a hold from hidden arms the guard before focusing');
     assert.equal(doc.activeElement,inputs[0]);
+    const palette=doc.createElement('div');palette.className='quick-input-widget';
+    const query=doc.createElement('input');palette.append(query);doc.body.append(palette);
+    query.focus();
+    assert.equal(query.inputMode,'none','palette inherits the guard');
     reopenMobileEditorKeyboard(panes[0]);
+    assert.equal(doc.activeElement,query,'reopen targets the focused palette');
+    assert.notEqual(query.inputMode,'none');
+    palette.remove();inputs[0].focus();
     if(native)win.dispatchEvent(new win.Event('te2:android-ime-opened'));else changeHeight(550);
     let blurs=0;inputs[0].addEventListener('blur',()=>blurs++,{once:true});
     down();hold();assert.equal(blurs,0);assert.ok(!guarded(),'hold preserves an open keyboard');

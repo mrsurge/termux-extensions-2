@@ -165,6 +165,42 @@ const INLINE_EDITOR_HOST_STYLE = `
   width: 19px; height: 19px; vertical-align: middle; pointer-events: none;
   fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linejoin: round; stroke-linecap: round;
 }
+.te2-mobile-special-key-panel button svg { display: inline-block; vertical-align: middle; }
+.te2-secondary-editor[data-mode='detached'] .te2-secondary-editor-body > .te2-mobile-special-key-panel:not([hidden]) {
+  display: flex;
+  flex-direction: column;
+  position: absolute;
+  inset: auto 0 0;
+  z-index: 55;
+  background: var(--card, #111827);
+}
+.te2-secondary-editor[data-mode='detached'] .te2-secondary-editor-body:has(> .te2-mobile-special-key-panel:not([hidden])) > .te2-secondary-working-mount {
+  bottom: 88px;
+}
+.te2-secondary-editor[data-mode='detached'] .te2-secondary-editor-body:has(> .te2-mobile-special-key-panel:not([hidden])) > .te2-mobile-editor-overlay {
+  bottom: 102px;
+}
+.te2-secondary-editor[data-mode='detached'] .te2-mobile-special-key-row {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+}
+.te2-secondary-editor[data-mode='detached'] .te2-mobile-special-key-row > button {
+  min-width: 0;
+  height: 44px;
+  color: var(--foreground, #e5e7eb);
+  background: var(--secondary, #252a34);
+  border: 0;
+  touch-action: manipulation;
+}
+.te2-secondary-editor[data-mode='detached'] .te2-mobile-special-key-row > button:is(.toggle, .locked) {
+  background: var(--accent, #2563eb);
+  color: var(--primary-foreground, #fff);
+}
+@media (forced-colors: none) {
+  :is(.vs,.vs-dark) .minimap-slider:not(:hover):not(.active) > .minimap-slider-horizontal,
+  :is(.vs,.vs-dark) .editor-scrollable > .scrollbar > .slider:not(:hover):not(.active),
+  :is(.vs,.vs-dark) .diffOverview .diffViewport:not(:hover):not(.active) { opacity: .82; }
+}
 :root:not([data-te2-ime-guarded]) .te2-android-keyboard-recovery { display:none !important; }
 @media (prefers-reduced-motion: no-preference) {
   @supports (transition-behavior: allow-discrete) {
