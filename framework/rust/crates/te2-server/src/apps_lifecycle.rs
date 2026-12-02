@@ -101,6 +101,7 @@ pub(crate) fn router() -> Router<AppState> {
                 .put(set_app_readiness),
         )
         .route("/api/apps/reload", post(reload_apps))
+        .merge(crate::app_install::router())
         // App launcher event bridge. WebSocket and SSE share the same app
         // lifecycle broadcast channel so launchers and app shells do not poll.
         .route("/ws/apps", get(apps_ws))

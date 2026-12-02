@@ -423,6 +423,21 @@ paths and compiler flags) before changing the build.
 
 ### Third-party second-root app package installation UX
 
+Launcher ZIP format: one ordinary second-root app with an explicit
+`manifest.json` ID (1–80 ASCII letters, digits, hyphens or underscores;
+starts with a letter or digit). Put the manifest and its normal app files at the
+archive root, or under one enclosing directory with no other ZIP entries
+outside it. Use regular files and directories, with no links, special files,
+duplicate paths or traversal. Limit: 32 MiB uploaded, 128 MiB expanded,
+and 4,096 entries. Native build declarations are out of scope.
+
+The launcher opens the installer on the connected server. Pick and preview
+the ZIP, then explicitly Install the exact reviewed bytes. A duplicate app
+ID or alias is rejected; installation never overwrites or launches an app.
+The existing registry refresh makes it available; Open App is a separate
+action. If refresh fails after installation, the dialog reports that the files
+are installed and directs the user to retry Refresh.
+
 Second-root discovery, manifests, shellspec/lifecycle and registry refresh
 already exist. The missing feature is user-facing install/open handling for an
 app package file/ZIP, not a new app runtime or generic dependency/build system.

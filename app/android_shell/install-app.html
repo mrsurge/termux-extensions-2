@@ -1,0 +1,88 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Install app · TE2</title>
+  <style>
+    :root { color-scheme: dark; font: 1rem system-ui; background: #131520; color: #e5e7eb; }
+    main { max-width: 36rem; margin: 2rem auto; padding: 1rem; }
+    button, input { font: inherit; margin-block: .5rem; }
+    button { padding: .45rem .7rem; }
+    output { display: block; white-space: pre-wrap; overflow-wrap: anywhere; }
+  </style>
+</head>
+<body>
+<main aria-labelledby="heading">
+  <h1 id="heading">Install App</h1>
+  <p>Choose an app ZIP from this device to install on <strong id="server"></strong>. Only install packages you trust. Installation does not launch the app.</p>
+  <label>App ZIP <input id="file" type="file" accept=".zip,application/zip"></label>
+  <output id="status" aria-live="polite"></output>
+  <button id="install" type="button" disabled>Install</button>
+  <button id="open" type="button" hidden>Open App</button>
+  <button id="close" type="button">Close</button>
+</main>
+<script type="module">
+  const el = id => document.getElementById(id);
+  const file = el('file'), status = el('status'), install = el('install'), open = el('open');
+  el('server').textContent = location.host;
+  let confirmed = null, installed = null, busy = false, pending;
+  async function post(path, options = {}) {
+    const response = await fetch(path, { ...options, method: 'POST' });
+    const result = await response.json().catch(() => null);
+    if (!response.ok || !result?.ok) throw new Error(result?.error || `HTTP ${response.status}`);
+    return result.data;
+  }
+  file.addEventListener('change', async () => {
+    pending?.abort();
+    const request = pending = new AbortController();
+    const chosen = file.files[0];
+    confirmed = null;
+    install.disabled = true;
+    open.hidden = true;
+    if (!chosen) { status.textContent = ''; return; }
+    if (chosen.size > 32 * 1024 * 1024) { status.textContent = 'ZIP exceeds 32 MiB.'; return; }
+    status.textContent = 'Checking package…';
+    try {
+      const info = await post('/api/apps/install/preview', {
+        body: chosen, headers: { 'Content-Type': 'application/zip' }, signal: request.signal,
+      });
+      if (request.signal.aborted) return;
+      confirmed = { chosen, info };
+      status.textContent = `${info.name}\nApp ID: ${info.id}\nVersion: ${info.version ?? 'not declared'}`;
+      install.disabled = false;
+    } catch (error) { if (!request.signal.aborted) status.textContent = error.message; }
+  });
+  install.addEventListener('click', async () => {
+    if (!confirmed || busy) return;
+    busy = file.disabled = install.disabled = true;
+    status.textContent = 'Installing…';
+    try {
+      const data = await post('/api/apps/install', {
+        body: confirmed.chosen, headers: { 'Content-Type': 'application/zip', 'X-TE2-Package-SHA256': confirmed.info.sha256 },
+      });
+      installed = data.id;
+      confirmed = null;
+      status.textContent = data.refresh_error
+        ? `Installed ${data.name}. Registry refresh failed: ${data.refresh_error}. Use Refresh in the launcher before opening the app.`
+        : `Installed ${data.name}.`;
+      open.hidden = Boolean(data.refresh_error);
+    } catch (error) { status.textContent = error.message; }
+    finally { busy = file.disabled = false; install.disabled = !confirmed; }
+  });
+  open.addEventListener('click', async () => {
+    open.disabled = true;
+    try {
+      const result = await post(`/api/apps/${encodeURIComponent(installed)}/open`);
+      location.assign(result.url || `/app/${encodeURIComponent(installed)}`);
+    } catch (error) { status.textContent = error.message; open.disabled = false; }
+  });
+  el('close').addEventListener('click', () => {
+    if (busy) return;
+    pending?.abort();
+    window.close();
+    if (history.length > 1) history.back();
+  });
+</script>
+</body>
+</html>

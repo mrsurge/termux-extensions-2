@@ -266,6 +266,11 @@ async function reloadApps() {
   return getApps();
 }
 
+async function appInstallerUrl() {
+  const settings = await getSettings();
+  return projectFrameworkUrl(getFrameworkOrigin(settings), await getBrowserFrameworkOrigin(settings), "/apps/install");
+}
+
 async function openApp(appId) {
   if (appId === LOCAL_SETTINGS_APP.id) {
     return { url: new URL("./settings.html", window.location.href).href };
@@ -380,4 +385,5 @@ export const desktopShellHost = {
     window.location.assign(String(url));
   },
   toast,
+  appInstallerUrl,
 };

@@ -3,6 +3,15 @@ import { launcherExtensions } from "./extensions/registry.js";
 
 const root = document.querySelector("#launcher-root");
 const refreshButton = document.querySelector("#refresh-apps");
+const installButton = document.querySelector("#install-app");
+
+installButton?.addEventListener("click", async () => {
+  try {
+    desktopShellHost.navigate(await desktopShellHost.appInstallerUrl());
+  } catch (error) {
+    desktopShellHost.toast(error?.message || "Could not open the app installer");
+  }
+});
 
 const extensionInstances = new Map(launcherExtensions.map((extension) => {
   const surface = document.createElement("section");

@@ -5,6 +5,7 @@ mod app_policy;
 mod app_proxy;
 mod app_worker_pipe_bridge;
 mod apps_lifecycle;
+mod app_install;
 mod console_policy;
 #[path = "../../../../asset_gzip.rs"]
 mod asset_gzip;
