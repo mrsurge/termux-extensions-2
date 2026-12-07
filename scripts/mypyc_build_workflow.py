@@ -241,7 +241,8 @@ def toolchain(repo: Path, sources: list[str]) -> dict[str, object]:
 
 
 def cache_key(identity: dict[str, object]) -> str:
-    return hashlib.sha256(json.dumps(identity, sort_keys=True).encode()).hexdigest()[:24]
+    compatible = {key: value for key, value in identity.items() if key != 'sources'}
+    return hashlib.sha256(json.dumps(compatible, sort_keys=True).encode()).hexdigest()[:24]
 
 
 def build_fingerprint(repo: Path, identity: dict[str, object], digest: str) -> str:
@@ -568,7 +569,7 @@ def activate(snapshot: Path, link: Path) -> None:
     print(f'Selected {snapshot}; running workers are unchanged until restarted')
 
 
-def prune(root: Path, link: Path, *, keep: int = 2, apply: bool = False) -> list[Path]:
+def prune(root: Path, link: Path, *, keep: int = 2, apply: bool = False, repo: Path | None = None) -> list[Path]:
     if keep < 2:
         raise ValueError('retain at least two snapshots')
     with build_lock(link.parent / '.mypyc-publication.lock'):
@@ -578,12 +579,28 @@ def prune(root: Path, link: Path, *, keep: int = 2, apply: bool = False) -> list
             if path.is_symlink() or not path.is_dir() or '.release' in path.parts:
                 continue
             try:
-                read_artifact(path)
+                artifact = read_artifact(path)
             except (OSError, ValueError, RuntimeError):
+                continue
+            identity = artifact.get('toolchain')
+            if repo is not None and (not isinstance(identity, dict) or identity.get('repo') != str(repo)):
                 continue
             snapshots.append(path)
         snapshots.sort(key=lambda path: path.stat().st_mtime_ns, reverse=True)
-        retained = set(snapshots[:keep]) | protected
+        retained = {path for path in snapshots if path.resolve() in protected}
+        retained.update([path for path in snapshots if path not in retained][:max(0, keep - len(retained))])
+        # A worker can still be running from an older snapshot after activation.
+        prefix = str(root.resolve()) + '/'
+        live: set[Path] = set()
+        for maps in Path('/proc').glob('[0-9]*/maps'):
+            try:
+                for line in maps.read_text(errors='replace').splitlines():
+                    fields = line.split(maxsplit=5)
+                    if len(fields) == 6 and fields[5].startswith(prefix):
+                        live.add(root / fields[5][len(prefix):].partition('/')[0])
+            except OSError:
+                continue
+        retained.update(live)
         candidates = [path for path in snapshots if path.resolve() not in retained]
         for path in candidates:
             print(f'{"REMOVE" if apply else "WOULD REMOVE"} {path}')

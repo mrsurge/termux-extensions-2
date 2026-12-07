@@ -242,6 +242,7 @@ def test_source_digest_changes_without_changing_toolchain_cache_key(tmp_path):
     path.write_text('x = 2')
     assert workflow.source_digest(tmp_path, modules) != first
     assert workflow.cache_key({'abi': 'one', 'sources': ['module.py']}) == workflow.cache_key({'sources': ['module.py'], 'abi': 'one'})
+    assert workflow.cache_key({'abi': 'one', 'sources': ['module.py']}) == workflow.cache_key({'abi': 'one', 'sources': ['other.py']})
     assert workflow.cache_key({'abi': 'two'}) != workflow.cache_key({'abi': 'one'})
 
 
@@ -301,11 +302,11 @@ def test_prune_is_dry_run_and_protects_active_previous_legacy_and_release(tmp_pa
     active = tmp_path / 'active'
     active.symlink_to(managed[0])
     active.with_name('active-previous').symlink_to(managed[1])
-    assert workflow.prune(root, active) == [managed[2]]
+    assert workflow.prune(root, active) == list(reversed(managed[2:]))
     assert managed[2].exists()
     workflow.prune(root, active, apply=True)
-    assert not managed[2].exists()
-    assert all(path.exists() for path in [*managed[:2], *managed[3:], legacy, release])
+    assert not any(path.exists() for path in managed[2:])
+    assert all(path.exists() for path in [*managed[:2], legacy, release])
 
 
 def test_compiler_cache_restores_environment_and_sets_bound(tmp_path, monkeypatch):

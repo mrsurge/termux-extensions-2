@@ -36,7 +36,7 @@ def build_commands(
     commands = [[python, "-B", helper, "build", "--cache-dir", str(compiler_cache),
                  "--output", str(snapshot), "--fingerprinted"]]
     if activate:
-        commands[0].extend(['--activate-link', str(repo / '.codex-scratch/mypyc-active')])
+        commands[0].extend(['--activate-link', str(repo / '.codex-scratch/mypyc-active'), '--retain-activated'])
     return snapshot, commands
 
 
@@ -44,7 +44,7 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--jobs", type=int, default=int(os.environ.get("MAX_JOBS", "1")))
     parser.add_argument("--cache-dir", type=Path,
-        default=Path(os.environ.get("TMPDIR") or REPO / ".codex-scratch") / "mypyc-build-cache")
+        default=resolve_te2_paths().cache_home / "code_te2" / "build" / "mypyc-build-cache")
     parser.add_argument("--no-activate", action="store_true")
     parser.add_argument("--no-cache", action="store_true", default=os.environ.get("NO_CACHE") == "1",
         help="Explicitly allow an uncached build (also NO_CACHE=1); retain build intermediates")

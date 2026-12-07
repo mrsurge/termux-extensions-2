@@ -35,6 +35,7 @@ from mypyc_build_workflow import (
     mypy_build_args, progress_build_ext, generated_cache_inputs, report_cache_inputs,
 )
 from framework.bootstrap.compiler_cache_preflight import ccache_health
+from app.te2_paths import resolve_te2_paths
 
 
 STARTUP_IMPORTS = (
@@ -276,15 +277,16 @@ def main() -> None:
     build_parser.add_argument("--output", type=Path, required=True)
     build_parser.add_argument('--fingerprinted', action='store_true', help='Publish/reuse a content-addressed snapshot beside --output')
     build_parser.add_argument('--activate-link', type=Path, help='Activate the actual published/reused snapshot after success')
+    build_parser.add_argument('--retain-activated', action='store_true', help='Prune old editable snapshots after activation')
     build_parser.add_argument("--cache-dir", type=Path,
-                              default=Path(os.environ.get('TMPDIR') or REPO / '.codex-scratch') / 'mypyc-build-cache')
+                              default=resolve_te2_paths().cache_home / 'code_te2' / 'build' / 'mypyc-build-cache')
     activate_parser = commands.add_parser('activate')
     activate_parser.add_argument('--snapshot', type=Path, required=True)
     activate_parser.add_argument('--link', type=Path, default=REPO / '.codex-scratch/mypyc-active')
     status_parser = commands.add_parser('status')
     status_parser.add_argument('--snapshot', type=Path, default=REPO / '.codex-scratch/mypyc-active')
     prune_parser = commands.add_parser('prune')
-    prune_parser.add_argument('--root', type=Path, default=REPO / '.codex-scratch/mypyc-snapshots')
+    prune_parser.add_argument('--root', type=Path, default=resolve_te2_paths().cache_home / 'code_te2' / 'build' / 'mypyc-snapshots')
     prune_parser.add_argument('--link', type=Path, default=REPO / '.codex-scratch/mypyc-active')
     prune_parser.add_argument('--keep', type=int, default=2)
     prune_parser.add_argument('--apply', action='store_true')
@@ -298,13 +300,15 @@ def main() -> None:
         result = build(args.output.absolute(), args.cache_dir.resolve(), fingerprinted=args.fingerprinted)
         if args.activate_link:
             activate(result, args.activate_link.absolute())
+            if args.retain_activated:
+                prune(result.parent, args.activate_link.absolute(), apply=True, repo=REPO)
     elif args.command == 'status':
         state, detail = snapshot_status(REPO, args.snapshot.absolute())
         print(f'Mypyc snapshot: {state}\n{detail}\nSelection: {args.snapshot.absolute()}')
     elif args.command == 'activate':
         activate(args.snapshot, args.link.absolute())
     elif args.command == 'prune':
-        prune(args.root.resolve(), args.link.absolute(), keep=args.keep, apply=args.apply)
+        prune(args.root.resolve(), args.link.absolute(), keep=args.keep, apply=args.apply, repo=REPO)
     else:
         validate(args.manifest.resolve(), args.lib)
 
