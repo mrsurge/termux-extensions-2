@@ -75,7 +75,7 @@ function mirrorDocumentStyles(sourceDocument, targetDocument) {
       max-height: none !important;
       min-width: 0;
       min-height: 0;
-      border-radius: 2px !important;
+      border-radius: 13px !important;
       box-shadow: none !important;
     }
     .te-modal-surface-window-root .fe-modal-body,

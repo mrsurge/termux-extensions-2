@@ -4,6 +4,7 @@ import { isUnknownArray } from '../../src/rpc/value-types.ts';
 import { generateUuid } from './uuid.ts';
 import { bindTerminalContextMenu } from '../../../../libs/terminal_runtime/terminal_context_menu';
 import { bindTerminalCursor } from '../../../../libs/terminal_runtime/terminal_cursor';
+import { fitTerminalGrid } from '../../../../libs/terminal_runtime/terminal_fit';
 import { shiftTerminalText } from '../../../../libs/terminal_runtime/terminal_shift';
 import { currentMobileEditorModifiers, publishMobileEditorModifiersConsumed } from '../../src/mobile-input/editor-special-key-bridge';
 import {
@@ -101,7 +102,7 @@ interface TerminalRequestResponse<T> {
 }
 
 interface XtermFitAddon {
-  fit: () => void;
+  proposeDimensions(): { cols: number; rows: number } | undefined;
 }
 
 import { attachTerminalWebgl, loadTerminalWebgl, type TerminalWebglAddon } from '../../../../libs/terminal_runtime/terminal_webgl';
@@ -130,6 +131,7 @@ interface XtermFitAddonNamespace {
 interface XtermTerminal {
   cols: number;
   rows: number;
+  resize(cols: number, rows: number): void;
   element?: HTMLElement;
   buffer?: {
     active?: {
@@ -408,7 +410,7 @@ export function createTerminalDrawer(options: TerminalDrawerOptions = {}): Termi
       fitRaf = null;
       if (!term || !fitAddon || !isOpen) return;
       try {
-        fitAddon.fit();
+        fitTerminalGrid(term, fitAddon);
       } catch (_) {
         return;
       }
@@ -492,7 +494,7 @@ export function createTerminalDrawer(options: TerminalDrawerOptions = {}): Termi
             return;
           }
           try {
-            fitAddon.fit();
+            fitTerminalGrid(term, fitAddon);
           } catch (_) {
             startupSizing = false;
             return;
@@ -802,6 +804,7 @@ export function createTerminalDrawer(options: TerminalDrawerOptions = {}): Termi
     // Force fresh history priming on next shell_id message.
     ++taskViewGeneration;
     completedTaskId = previousShellId = null;
+    restoringShell = false;
     shellId = null;
     lastShellId = null;
     shellHistoryPrimed = false;
@@ -1103,6 +1106,7 @@ export function createTerminalDrawer(options: TerminalDrawerOptions = {}): Termi
       if (!receivedShellId) return;
       if (desiredShellId && desiredShellId !== 'auto' && receivedShellId !== desiredShellId) return;
       if (completedTaskId === receivedShellId) return;
+      restoringShell = false;
       const receivedGeneration = isRecord(msg) && typeof msg.bind_generation === 'number'
         ? msg.bind_generation
         : 0;
@@ -1237,6 +1241,7 @@ export function createTerminalDrawer(options: TerminalDrawerOptions = {}): Termi
     });
 
     socket.on('terminal:rebind_required', () => {
+      restoringShell = false;
       shellId = null;
       bindGeneration = 0;
       shellHistoryPrimed = false;
@@ -1245,12 +1250,17 @@ export function createTerminalDrawer(options: TerminalDrawerOptions = {}): Termi
       pendingOutput = [];
       pendingOutputBytes = 0;
       appliedOutputOffset = 0;
-      if (!restoringShell) emitTerminalRegister('auto');
+      emitTerminalRegister('auto');
     });
 
     socket.on('terminal:error', (msg) => {
       const message = isRecord(msg) && typeof msg.message === 'string' ? msg.message : msg;
       console.error('Terminal error:', message);
+      if (restoringShell && isRecord(msg) && optionalString(msg.shell_id) === desiredShellId) {
+        restoringShell = false;
+        shellId = null;
+        emitTerminalRegister('auto');
+      }
     });
 
     ws = socket;
@@ -1569,8 +1579,8 @@ export function createTerminalDrawer(options: TerminalDrawerOptions = {}): Termi
       if (!dragPortraitDrawer(startHeight + deltaY)) drawer.style.height = `${newHeight}px`;
       
       // Refit terminal during resize
-      if (fitAddon && isOpen) {
-        try { fitAddon.fit(); } catch (_) {}
+      if (term && fitAddon && isOpen) {
+        try { fitTerminalGrid(term, fitAddon); } catch (_) {}
         syncTerminalSize();
       }
     });
@@ -1598,7 +1608,11 @@ export function createTerminalDrawer(options: TerminalDrawerOptions = {}): Termi
     newBtn.addEventListener('click', async (ev) => {
       ev.stopPropagation();
       try {
-        await terminalRequest('shell.create');
+        const result = await terminalRequest<unknown>('shell.create');
+        const createdId = isRecord(result) ? optionalString(result.shell_id) : null;
+        if (!createdId) throw new Error('Terminal creation returned no shell ID');
+        restoringShell = false;
+        if (!socketRegistered || shellId !== createdId) emitTerminalRegister(createdId);
       } catch (err) {
         console.warn('Failed to create new terminal shell:', err);
       }
@@ -1654,7 +1668,12 @@ export function createTerminalDrawer(options: TerminalDrawerOptions = {}): Termi
       restoringShell = true;
       desiredShellId = shellId = id;
       shellHistoryPrimed = false;
-      await activateTerminal();
+      try {
+        await activateTerminal();
+      } catch (error: unknown) {
+        if (desiredShellId === id) restoringShell = false;
+        throw error;
+      }
     },
     openDrawer,
     activateTerminal,

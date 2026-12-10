@@ -326,7 +326,7 @@ test('terminal owners cancel gestures at socket/session handoff boundaries', () 
   assert.match(standalone, /function clearSocket\(\): void \{\s*state\.touchSelection\?\.cancelGesture\?\.\(\)/);
   assert.match(standalone, /cancelGesture\(\) \{ touchSelection\?\.cancelGesture\?\.\(\); \}/);
   const drawer = fs.readFileSync(new URL('../main_page/frontend/host-terminal-drawer.ts', import.meta.url), 'utf8');
-  assert.match(drawer, /function emitTerminalRegister\([^\n]+\n\s*touchSelectionDisposable\?\.cancelGesture\?\.\(\)/);
+  assert.match(drawer, /function emitTerminalRegister\([^\n]+\n\s*\+\+taskViewGeneration;\s*completedTaskId = null;\s*touchSelectionDisposable\?\.cancelGesture\?\.\(\)/);
   const explorer = fs.readFileSync(new URL('../../file_explorer/terminal_drawer.ts', import.meta.url), 'utf8');
   assert.match(explorer, /touchBinding\?\.cancelGesture\?\.\(\);\s*view\.reset\(\)/);
 });
@@ -465,6 +465,31 @@ test('one-finger movement remains wheel-backed terminal scrolling', () => {
 
   assert.deepEqual(wheelDeltas, [-30]);
   harness.disposable.dispose();
+});
+
+test('xterm 6.1 gestures target the new scrollable element even with a legacy viewport present', () => {
+  const harness = createHarness();
+  try {
+    const legacy = harness.root.querySelector('.xterm-viewport');
+    const screen = harness.root.querySelector('.xterm-screen');
+    const scrollable = harness.window.document.createElement('div');
+    scrollable.className = 'xterm-scrollable-element';
+    harness.root.append(scrollable);
+    scrollable.append(screen);
+    const Wheel = harness.window.WheelEvent;
+    harness.window.WheelEvent = class extends Wheel {
+      get wheelDeltaY() { return this.deltaY; }
+    };
+    const received = [];
+    legacy.addEventListener('wheel', () => received.push('legacy'));
+    scrollable.addEventListener('wheel', event => received.push([event.deltaY, event.wheelDeltaY]));
+    screen.dispatchEvent(touchEvent(harness.window, 'touchstart', screen, { x: 140, y: 90 }));
+    screen.dispatchEvent(touchEvent(harness.window, 'touchmove', screen, { x: 140, y: 120 }));
+    screen.dispatchEvent(touchEvent(harness.window, 'touchend', screen, { x: 140, y: 120 }));
+    assert.deepEqual(received, [[-30, 30]]);
+  } finally {
+    harness.disposable.dispose();
+  }
 });
 
 test('text and blank terminal targets use the same xterm-owned scroll path', () => {
@@ -711,6 +736,27 @@ test('double tap selects a word directly without a synthetic double click', () =
   harness.disposable.dispose();
 });
 
+test('grabbing either handle and moving within its cell does not shift the selection', () => {
+  const harness = createHarness();
+  try {
+    harness.flushAnimationFrames();
+    for (const [index, handle] of harness.handles().entries()) {
+      const originalPosition = handle.style.transform;
+      const x = index === 0 ? 112 : 157;
+      const y = index === 0 ? 119 : 142;
+      handle.dispatchEvent(pointerEvent(harness.window, 'pointerdown', { x, y }));
+      handle.dispatchEvent(pointerEvent(harness.window, 'pointermove', { x, y }));
+      handle.dispatchEvent(pointerEvent(harness.window, 'pointermove', { x: x + 1, y: y - 1 }));
+      harness.flushAnimationFrames();
+      assert.equal(handle.style.transform, originalPosition);
+      assert.deepEqual(harness.selectCalls, []);
+      handle.dispatchEvent(pointerEvent(harness.window, 'pointerup', { x: x + 1, y: y - 1 }));
+    }
+  } finally {
+    harness.disposable.dispose();
+  }
+});
+
 test('dragging a handle across its peer preserves the physical moving handle', () => {
   const harness = createHarness();
   try {
@@ -723,14 +769,14 @@ test('dragging a handle across its peer preserves the physical moving handle', (
 
   physicalStart.dispatchEvent(pointerEvent(harness.window, 'pointerdown', { x: 120, y: 134 }));
   assert.equal(harness.menu().hidden, true);
-  physicalStart.dispatchEvent(pointerEvent(harness.window, 'pointermove', { x: 170, y: 140 }));
+  physicalStart.dispatchEvent(pointerEvent(harness.window, 'pointermove', { x: 170, y: 123 }));
   harness.flushAnimationFrames();
 
   assert.deepEqual(harness.selectCalls.at(-1), { column: 7, row: 11, length: 8 });
   assert.equal(physicalStart.style.transform, 'translate3d(150px, 85px, 0)');
   // The first move is still above the fixed endpoint. Move below/past it.
   assert.equal(physicalStart.dataset.selectionEndpoint, 'start');
-  physicalStart.dispatchEvent(pointerEvent(harness.window, 'pointermove', { x: 170, y: 160 }));
+  physicalStart.dispatchEvent(pointerEvent(harness.window, 'pointermove', { x: 170, y: 140 }));
   harness.flushAnimationFrames();
   assert.deepEqual(harness.selectCalls.at(-1), { column: 5, row: 12, length: 2 });
   assert.equal(physicalStart.dataset.selectionEndpoint, 'end');
@@ -753,11 +799,11 @@ test('handle mapping advances off a wide-character continuation cell', () => {
   end.getBoundingClientRect = () => ({ top: 105, height: 58 });
 
   end.dispatchEvent(pointerEvent(harness.window, 'pointerdown', { x: 150, y: 134 }));
-  end.dispatchEvent(pointerEvent(harness.window, 'pointermove', { x: 130, y: 140 }));
+  end.dispatchEvent(pointerEvent(harness.window, 'pointermove', { x: 130, y: 123 }));
 
   assert.deepEqual(harness.selectCalls.at(-1), { column: 4, row: 11, length: 8 });
 
-  end.dispatchEvent(pointerEvent(harness.window, 'pointerup', { x: 130, y: 140 }));
+  end.dispatchEvent(pointerEvent(harness.window, 'pointerup', { x: 130, y: 123 }));
   harness.disposable.dispose();
 });
 

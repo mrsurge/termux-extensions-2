@@ -2,6 +2,7 @@ import ReconnectingWebSocket from 'reconnecting-websocket';
 import { bindTerminalProfiles } from './terminal-profiles';
 import { bindTerminalContextMenu } from '../../../libs/terminal_runtime/terminal_context_menu';
 import { bindTerminalCursor } from '../../../libs/terminal_runtime/terminal_cursor';
+import { fitTerminalGrid } from '../../../libs/terminal_runtime/terminal_fit';
 import { loadTerminalWebgl, attachTerminalWebgl } from '../../../libs/terminal_runtime/terminal_webgl';
 import { shiftTerminalText } from '../../../libs/terminal_runtime/terminal_shift';
 import { bindTerminalShiftButton } from '../../../libs/terminal_runtime/terminal_shift_button';
@@ -206,7 +207,7 @@ interface XtermAddonLike {
 }
 
 interface XtermFitAddonLike extends XtermAddonLike {
-  fit(): void;
+  proposeDimensions(): { cols: number; rows: number } | undefined;
 }
 
 interface XtermFitAddonConstructor {
@@ -1685,7 +1686,7 @@ export default function initTerminalApp(root: HTMLElement, api: AppApi, host: Ho
       state.fitAddon = fitAddon;
       state.doFit = () => {
         try {
-          fitAddon.fit();
+          fitTerminalGrid(term, fitAddon);
         } catch {
           // ignore
         }

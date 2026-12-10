@@ -12,10 +12,20 @@ const source = fs.readFileSync(
 test('terminal drawer uses no HTTP control or history requests', () => {
   assert.doesNotMatch(source, /\bfetch\s*\(/);
   assert.match(source, /terminalRequest(?:<[^>]+>)?\('shells\.get'/);
-  assert.match(source, /terminalRequest\('shell\.create'/);
+  assert.match(source, /terminalRequest<unknown>\('shell\.create'/);
   assert.match(source, /terminalRequest\('shell\.activate'/);
   assert.match(source, /terminalRequest\('shell\.title'/);
   assert.match(source, /terminalRequest\('shell\.(?:remove|destroy)'/);
+});
+
+test('new terminals attach by returned ID and restore cannot suppress rebinds', () => {
+  const create = source.slice(source.indexOf("newBtn.addEventListener('click'"), source.indexOf('if (collapseBtn)'));
+  assert.match(create, /optionalString\(result\.shell_id\)/);
+  assert.match(create, /if \(!socketRegistered \|\| shellId !== createdId\) emitTerminalRegister\(createdId\)/);
+  const rebind = source.slice(source.indexOf("socket.on('terminal:rebind_required'"), source.indexOf('ws = socket;'));
+  assert.doesNotMatch(rebind, /if \(!restoringShell\)/);
+  assert.match(rebind, /restoringShell = false;\s*shellId = null;/);
+  assert.match(rebind, /emitTerminalRegister\('auto'\)/);
 });
 
 test('terminal drawer uses reliable control and generation-fenced history', () => {

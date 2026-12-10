@@ -69,7 +69,7 @@ async function publishSidebarFile(path: string): Promise<void> {
     console.warn('[file_editor] Sidebar file state publication failed', error);
   }
 }
-const HOME_DIR = '/data/data/com.termux/files/home';
+const HOME_DIR = '~';
 const HOME_PREFIX = `${HOME_DIR}/`;
 
 // DOM helpers
@@ -129,14 +129,19 @@ const btnCancel    = requireEl('#fe-cancel');
 // ---------- small utils ----------
 function simplifyAbsolute(path: string): string {
   if (!path) return '/';
+  const homeRelative = path === '~' || path.startsWith('~/');
   const segments: string[] = [];
-  const parts = String(path).split('/');
+  const parts = (homeRelative ? path.slice(1) : path).split('/');
   for (const part of parts) {
     if (!part || part === '.') continue;
-    if (part === '..') { if (segments.length) segments.pop(); continue; }
+    if (part === '..') {
+      if (segments.length && segments.at(-1) !== '..') segments.pop();
+      else if (homeRelative) segments.push('..');
+      continue;
+    }
     segments.push(part);
   }
-  return '/' + segments.join('/');
+  return homeRelative ? HOME_DIR + (segments.length ? '/' + segments.join('/') : '') : '/' + segments.join('/');
 }
 
 function toAbsolute(path: string | null | undefined, base: string | null = null, homeDir=HOME_DIR): string {
@@ -153,7 +158,7 @@ function toAbsolute(path: string | null | undefined, base: string | null = null,
 function parentDir(path: string): string {
   const abs = toAbsolute(path || HOME_DIR);
   if (abs === '/' || abs === '') return '/';
-  if (abs === HOME_DIR) return '/';
+  if (abs === HOME_DIR) return HOME_DIR;
   const trimmed = abs.replace(/\/+$/, '');
   const idx = trimmed.lastIndexOf('/');
   if (idx <= 0) return '/';

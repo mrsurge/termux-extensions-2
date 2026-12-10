@@ -3,6 +3,7 @@ import { bindPointerHoldRepeat } from './pointer-hold-repeat';
 import { packObject, unpackObject } from './wire_codec';
 import { bindTerminalContextMenu } from '../../libs/terminal_runtime/terminal_context_menu';
 import { bindTerminalCursor } from '../../libs/terminal_runtime/terminal_cursor';
+import { fitTerminalGrid } from '../../libs/terminal_runtime/terminal_fit';
 import { shiftTerminalText } from '../../libs/terminal_runtime/terminal_shift';
 import { bindTerminalShiftButton } from '../../libs/terminal_runtime/terminal_shift_button';
 import { bindSoftkeyHaptics } from '../../libs/terminal_runtime/softkey-haptics';
@@ -11,6 +12,7 @@ import { loadTerminalWebgl, attachTerminalWebgl } from '../../libs/terminal_runt
 interface Disposable { dispose(): void; cancelGesture?(): void }
 interface Terminal {
   cols: number; rows: number; textarea?: HTMLTextAreaElement;
+  resize(cols: number, rows: number): void;
   options: { fontSize?: number };
   open(element: HTMLElement): void; loadAddon(addon: object): void;
   write(data: string | Uint8Array, done?: () => void): void;
@@ -21,7 +23,7 @@ interface Terminal {
   onRender(callback: () => void): Disposable;
   attachCustomKeyEventHandler(callback: (event: KeyboardEvent) => boolean): void;
 }
-interface Fit { fit(): void }
+interface Fit { proposeDimensions(): { cols: number; rows: number } | undefined }
 interface Runtime {
   Terminal: new (options: object) => Terminal;
   FitAddon: { FitAddon: new () => Fit };
@@ -277,7 +279,7 @@ export function createTerminalDrawer(root: HTMLElement, tabs: Tabs, socket: Sock
     const current = generation, view = terminal;
     status.textContent = 'Connecting…';
     try {
-      fit?.fit();
+      fitTerminalGrid(view, fit);
       const dimensions = { columns: view.cols, rows: view.rows };
       await tabs.terminal('terminal.resize', dimensions);
       if (current !== generation || terminal !== view) return;
@@ -348,7 +350,7 @@ export function createTerminalDrawer(root: HTMLElement, tabs: Tabs, socket: Sock
     if (recovering || resizing) { resizeAgain = true; return; }
     if (!ready) { void recover(); return; }
     const current = generation, view = terminal;
-    fit?.fit();
+    fitTerminalGrid(view, fit);
     const columns = view.cols, rows = view.rows;
     if (columns === lastColumns && rows === lastRows) return;
     resizing = true; resizeAgain = false;

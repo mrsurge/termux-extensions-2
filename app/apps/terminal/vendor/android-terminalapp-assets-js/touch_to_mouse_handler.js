@@ -24,7 +24,6 @@ const DOUBLE_TAP_MS = 280;
 const DOUBLE_TAP_PX = 24;
 const EDGE_SCROLL_PX = 32;
 const EDGE_SCROLL_INTERVAL_MS = 80;
-const SELECTION_DRAG_OFFSET_ROWS = 3;
 const HANDLE_HEIGHT_PX = 58;
 const HANDLE_LAYER_CLASS = 'te2-xterm-touch-selection-layer';
 const HANDLE_CLASS = 'te2-xterm-touch-selection-handle';
@@ -176,7 +175,10 @@ function getMouseTarget(rawTarget) {
 
 function getWheelTarget(rawTarget) {
   const root = getTerminalRoot(rawTarget);
-  return root?.querySelector('.xterm-viewport') || root || getElementTarget(rawTarget);
+  return root?.querySelector('.xterm-scrollable-element')
+    || root?.querySelector('.xterm-viewport')
+    || root
+    || getElementTarget(rawTarget);
 }
 
 function clearLongPress() {
@@ -223,7 +225,7 @@ function dispatchMouse(type, point, target) {
 function dispatchWheel(deltaY, point, target) {
   if (!target || !deltaY) return;
   const pointer = buildPointerLike(point, target);
-  target.dispatchEvent(new WheelEvent('wheel', {
+  const wheel = new WheelEvent('wheel', {
     bubbles: true,
     cancelable: true,
     view: window,
@@ -234,7 +236,13 @@ function dispatchWheel(deltaY, point, target) {
     screenY: pointer.screenY,
     clientX: pointer.clientX,
     clientY: pointer.clientY,
-  }));
+  });
+  // Chromium synthetic events copy deltaY into wheelDeltaY, but the
+  // xterm 6.1 viewport expects the opposite sign used by a real wheel.
+  if (target.classList?.contains('xterm-scrollable-element') && 'wheelDeltaY' in wheel) {
+    Object.defineProperty(wheel, 'wheelDeltaY', { value: -deltaY });
+  }
+  target.dispatchEvent(wheel);
 }
 
 function startSelection(point) {
@@ -793,12 +801,10 @@ function updateHandleDrag() {
   if (!geometry) return;
   const moving = clientPointToBufferCell(
     handleDrag.attachment,
-    handleDrag.clientX,
-    handleDrag.clientY
-      + handleDrag.touchOffsetY
-      - geometry.cellHeight * SELECTION_DRAG_OFFSET_ROWS,
+    handleDrag.clientX + handleDrag.grabOffsetX,
+    handleDrag.clientY + handleDrag.grabOffsetY,
   );
-  if (!moving || compareCells(moving, handleDrag.fixed) === 0) return;
+  if (!moving || compareCells(moving, handleDrag.lastCell) === 0 || compareCells(moving, handleDrag.fixed) === 0) return;
   const nextRole = compareCells(moving, handleDrag.fixed) < 0 ? 'start' : 'end';
   if (nextRole !== handleDrag.role) {
     const attachment = handleDrag.attachment;
@@ -809,6 +815,7 @@ function updateHandleDrag() {
     handleDrag.role = nextRole;
   }
   if (selectBetween(handleDrag.attachment.terminal, moving, handleDrag.fixed)) {
+    handleDrag.lastCell = moving;
     scheduleRender(handleDrag.attachment);
   }
 }
@@ -850,15 +857,17 @@ function beginHandleDrag(event, attachment) {
   stopFling();
   if (attachment.disposed || event.button > 0) return;
   const selection = readSelection(attachment.terminal);
-  if (!selection) return;
+  const geometry = getScreenGeometry(attachment);
+  if (!selection || !geometry) return;
   event.preventDefault();
   event.stopPropagation();
   const handle = event.currentTarget;
   const role = handle === attachment.startHandle ? 'start' : 'end';
-  const handleRect = handle.getBoundingClientRect();
-  const handleCenterY = handleRect.height > 0
-    ? handleRect.top + handleRect.height / 2
-    : event.clientY + HANDLE_HEIGHT_PX / 2;
+  const moving = selection[role];
+  const viewportY = Number(attachment.terminal.buffer?.active?.viewportY) || 0;
+  // Measure from the selected boundary, not the center of the oversized hit target.
+  const anchorX = geometry.left + moving.col * geometry.cellWidth;
+  const anchorY = geometry.top + (moving.row - viewportY + 0.5) * geometry.cellHeight;
   handleDrag = {
     attachment,
     handle,
@@ -867,7 +876,9 @@ function beginHandleDrag(event, attachment) {
     fixed: role === 'start' ? selection.end : selection.start,
     clientX: event.clientX,
     clientY: event.clientY,
-    touchOffsetY: handleCenterY - event.clientY,
+    grabOffsetX: anchorX - event.clientX,
+    grabOffsetY: anchorY - event.clientY,
+    lastCell: moving,
     scrollDirection: 0,
     scrollTimer: null,
   };
@@ -876,13 +887,13 @@ function beginHandleDrag(event, attachment) {
   try {
     handle.setPointerCapture(event.pointerId);
   } catch (_) {}
-  updateEdgeScroll();
 }
 
 function moveHandleDrag(event) {
   if (!handleDrag || event.pointerId !== handleDrag.pointerId) return;
   event.preventDefault();
   event.stopPropagation();
+  if (event.clientX === handleDrag.clientX && event.clientY === handleDrag.clientY) return;
   handleDrag.clientX = event.clientX;
   handleDrag.clientY = event.clientY;
   updateHandleDrag();

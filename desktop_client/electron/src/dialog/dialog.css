@@ -37,7 +37,7 @@ body .te-dialog-card[data-width] {
   height: 100%;
   max-width: none;
   max-height: none;
-  border-radius: 2px;
+  border-radius: 13px;
   box-shadow: none;
 }
 
