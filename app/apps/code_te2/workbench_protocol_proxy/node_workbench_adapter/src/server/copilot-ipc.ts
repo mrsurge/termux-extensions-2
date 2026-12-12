@@ -60,7 +60,7 @@ export class CopilotIpc {
     if (typeof value.id !== 'number') return;
     const error = record(value.error);
     this.pending.get(value.id)?.settle(
-      error ? new Error(`Copilot LSP request failed (${String(error.code)})`) : null,
+      error ? new Error(`Copilot LSP request failed (${typeof error.code === 'number' && Number.isSafeInteger(error.code) ? error.code : 'unknown'})`) : null,
       value.result,
     );
   }

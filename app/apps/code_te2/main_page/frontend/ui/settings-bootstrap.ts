@@ -1,5 +1,6 @@
 import { draftInsertionStyle, setDraftInsertionStyle } from '../../../monaco_editor/draft_insertion_style.ts';
 import { fontLigaturesEnabled, setFontLigatures } from '../../../monaco_editor/font_ligatures.ts';
+import { suggestionPreferences } from '../../../src/suggestion-mode.ts';
 import type { EditorViewState } from '../../../main.ts';
 import { settingsRequest, type SettingsRequest, type SettingsNotify, type ExtensionSummary, objectValue, configProperties, type ConfigProperty } from './settings-contracts.ts';
 // @ts-check
@@ -79,6 +80,18 @@ export function createSettingsBootstrap(deps: Dependencies) {
     },
   });
   if (fontSlot && fontSelect) fontSlot.replaceChildren(fontSelect.element);
+  const modeSlot = deps.els.settingsModal.querySelector<HTMLElement>('#editor-settings-remember-suggestions');
+  const preferences = () => suggestionPreferences(deps.getClientIdentity().clientInstanceId);
+  const rememberValue = () => preferences().remember() ? 'on' : 'off';
+  const modeSelect = modeSlot && createCustomSelectControl({
+    document: modeSlot.ownerDocument, ariaLabel: 'Remember suggestion mode',
+    value: rememberValue(), options: [{value:'on', label:'On'}, {value:'off', label:'Off'}],
+    onChange(value) {
+      try { preferences().setRemember(value === 'on'); }
+      catch { deps.toast('Could not save suggestion preferences on this client'); modeSelect?.setValue(rememberValue()); }
+    },
+  });
+  if (modeSlot && modeSelect) modeSlot.replaceChildren(modeSelect.element);
   const draftSlot = deps.els.settingsModal.querySelector<HTMLElement>('#editor-settings-draft-insertion-style');
   const draftSelect = draftSlot && createCustomSelectControl({ document: draftSlot.ownerDocument, ariaLabel: 'Draft insertion style',
     value: draftInsertionStyle(), options: ['Line','Highlight','Both','Neither'].map(label=>({label,value:label.toLowerCase()})),
@@ -148,6 +161,7 @@ export function createSettingsBootstrap(deps: Dependencies) {
 
   async function refreshEditorSettingsModal() {
     fontSelect?.setValue(fontLigaturesEnabled() ? 'on' : 'off');
+    modeSelect?.setValue(rememberValue());
     draftSelect?.setValue(draftInsertionStyle());
     refreshHandleSettings();
     await deps.refreshTerminalDestinationSettings?.();

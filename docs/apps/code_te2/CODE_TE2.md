@@ -2452,8 +2452,11 @@ or reapply a stale baseline.
 **Editor → Toggle Copilot Suggestions** (also a Monaco command and
 Ctrl/Cmd+Alt+G) starts the standalone GitHub Copilot Language Server on demand.
 It is separate from code-server's extension-host providers. Code TE2 does not
-install the server or implement sign-in. If it is missing or signed out, the
-editor keeps normal suggestions. An opt-in ends when the editor reconnects.
+install the server. If signed out, the editor offers a device-code modal;
+the language server owns the credentials. Regular suggestions remain on until
+authorization is confirmed. Cancel closes the pending session. Turning off
+suggestions does not sign out; the separate Sign Out action can affect other
+windows sharing the backend account. An opt-in ends when the editor reconnects.
 
 Install `@github/copilot-language-server` in the backend's Node environment.
 WBA looks next to the Node installation for the npm global package, or accepts

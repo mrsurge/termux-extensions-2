@@ -1,6 +1,8 @@
 let initialized = false;
 let cancelled = false;
 let document;
+let authorized = process.env.TE2_TEST_COPILOT_AUTH === '1';
+let pending = false;
 process.on('message', message => {
   const respond = result => process.send({ jsonrpc: '2.0', id: message.id, result });
   switch (message.method) {
@@ -10,14 +12,33 @@ process.on('message', message => {
       break;
     case 'initialized': initialized = true; break;
     case 'checkStatus':
-      respond({ status: !initialized ? 'unexpected' : process.env.TE2_TEST_COPILOT_AUTH === '1' ? 'OK' : 'NotSignedIn' });
+      respond({ status: !initialized ? 'unexpected' : authorized ? 'OK' : 'NotSignedIn' });
+      break;
+    case 'signIn':
+      pending = true;
+      respond({ status: 'PromptUserDeviceFlow', userCode: 'TEST-CODE', expiresIn: 900,
+        verificationUri: 'https://github.com/login/device', deviceCode: 'private-fixture' });
+      break;
+    case 'signInConfirm':
+      if (!pending) process.exit(2);
+      pending = false;
+      authorized = true;
+      respond({ status: 'OK' });
+      break;
+    case 'signOut':
+      authorized = false;
+      respond({});
       break;
     case 'textDocument/didOpen': document = message.params.textDocument; break;
     case 'textDocument/didChange':
       document = { ...document, ...message.params.textDocument, text: message.params.contentChanges[0].text };
       break;
     case 'textDocument/inlineCompletion':
-      respond({ items: [{ insertText: document?.text, command: { command: 'should.not.run' } }] });
+      if (document?.text === 'force error') {
+        process.send({ jsonrpc: '2.0', id: message.id, error: { code: -32602, message: 'private detail' } });
+        break;
+      }
+      respond({ trigger: message.params.context.triggerKind, items: [{ insertText: document?.text, command: { command: 'should.not.run' } }] });
       break;
     case '$/cancelRequest': cancelled = true; break;
     case 'test.cancelled': respond(cancelled); break;

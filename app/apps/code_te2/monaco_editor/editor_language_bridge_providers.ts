@@ -2280,7 +2280,8 @@ export function createEditorLanguageBridgeProviders(
           debounceDelayMs: 225,
           provideInlineCompletions(model, position, context, token) {
             if (!deps.copilotActive?.() || !position.lineNumber || !position.column) return undefined;
-            return deps.provideCopilot?.(model, position.lineNumber, position.column, context.triggerKind === 0, token);
+            // Monaco: Automatic = 0, Explicit = 1. WBA translates to LSP values.
+            return deps.provideCopilot?.(model, position.lineNumber, position.column, context.triggerKind === 1, token);
           },
           disposeInlineCompletions() {},
         }));

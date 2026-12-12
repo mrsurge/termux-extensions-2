@@ -1,7 +1,9 @@
 import { observeFontLigatures } from './font_ligatures.ts';
 import { isUnknownArray, recordValue } from '../src/rpc/value-types.ts';
 import { copilotInlineItems } from './copilot-inline-items.ts';
+import { showCopilotAuthModal } from './copilot-auth-modal.ts';
 import { localWordWrap } from '../src/local-word-wrap.ts';
+import { suggestionIndicator, suggestionPreferences } from '../src/suggestion-mode.ts';
 import type { WorkingEditorMount } from './editor_mount.ts';
 import { buildUiUrl, fetchJsonWithBase } from "./editor_common_utils.ts";
 import {
@@ -496,11 +498,42 @@ export function startWorkingEditorRuntime(options: WorkingEditorBootOptions): Wo
   }
   let cachedPrefs: CachedPrefsLike | null = null;
   let copilotActive = false;
+  const indicator = suggestionIndicator(rendererContext.identity.mainPageClientInstanceId ??
+    rendererContext.identity.clientInstanceId, rendererContext.identity.clientRole);
+  lifetime.addCleanup(indicator.dispose);
+  const suggestionPrefs = suggestionPreferences(rendererContext.identity.mainPageClientInstanceId ??
+    rendererContext.identity.clientInstanceId, rendererContext.identity.clientRole);
+  let checkingCopilot = false;
   let copilotToggleRevision = 0;
   let copilotRequestSequence = 0;
+  let closeCopilotModal: (() => void) | undefined;
+  function cancelCopilotFlow(): void {
+    checkingCopilot = false;
+    ++copilotToggleRevision;
+    closeCopilotModal?.();
+    closeCopilotModal = undefined;
+  }
+  lifetime.addCleanup(cancelCopilotFlow);
+
+  function promptCopilot(signOut: boolean): void {
+    if (closeCopilotModal) return;
+    checkingCopilot = false;
+    const revision = ++copilotToggleRevision;
+    closeCopilotModal = showCopilotAuthModal(options.mount.root.ownerDocument, signOut, editorWbaRpcCall, result => {
+      if (revision !== copilotToggleRevision || lifetime.isDisposed()) return;
+      closeCopilotModal = undefined;
+      if (result === 'authorized') applySuggestionMode(true);
+      else if (!signOut || result === 'signed-out') {
+        suggestionPrefs.save(false);
+        disableCopilot();
+      }
+    });
+  }
 
   function applySuggestionMode(active: boolean): void {
     copilotActive = active;
+    if (active) suggestionPrefs.save(true);
+    indicator.update(active);
     const normal = buildMonacoOptionsFromPrefsState(cachedPrefs, null);
     (diffEditor?.getModifiedEditor?.() ?? editor)?.updateOptions?.({
       quickSuggestions: active ? false : normal.quickSuggestions,
@@ -510,26 +543,42 @@ export function startWorkingEditorRuntime(options: WorkingEditorBootOptions): Wo
   }
 
   function disableCopilot(): void {
-    ++copilotToggleRevision;
+    cancelCopilotFlow();
     applySuggestionMode(false);
     void editorWbaRpcCall('copilot.disable', {}, { timeoutMs: 2000 }).catch(() => {});
   }
 
   async function toggleCopilot(): Promise<void> {
-    if (copilotActive) {
+    if (copilotActive || closeCopilotModal || checkingCopilot) {
+      editorRpcNotify(EDITOR_RPC_METHODS.notifyPublish, { message: 'Switching to regular suggestions…' });
+      suggestionPrefs.save(false);
       disableCopilot();
       return;
     }
+    editorRpcNotify(EDITOR_RPC_METHODS.notifyPublish, { message: 'Enabling Copilot suggestions…' });
+    await enableCopilot(false);
+  }
+
+  function restoreCopilot(): void {
+    if (copilotActive || checkingCopilot || closeCopilotModal || !wbaRpcSocket?.connected ||
+        !suggestionPrefs.wantsCopilot() || lifetime.isDisposed()) return;
+    void enableCopilot(true);
+  }
+
+  async function enableCopilot(silent: boolean): Promise<void> {
+    checkingCopilot = true;
     const revision = ++copilotToggleRevision;
     const status = await editorWbaRpcCall('copilot.status', {}, { timeoutMs: 11000 }).catch(() => null);
     if (revision !== copilotToggleRevision || lifetime.isDisposed()) return;
+    checkingCopilot = false;
+    if (silent && !suggestionPrefs.wantsCopilot()) { disableCopilot(); return; }
     const authStatus = recordValue(status).status;
     const authorized = authStatus === 'authorized';
     applySuggestionMode(authorized);
+    if (silent) return;
+    if (authStatus === 'signed-out') { promptCopilot(false); return; }
     if (!authorized) editorRpcNotify(EDITOR_RPC_METHODS.notifyPublish, {
-      message: authStatus === 'signed-out'
-        ? 'Copilot is signed out. Keeping regular suggestions.'
-        : 'Copilot is unavailable. Keeping regular suggestions.',
+      message: 'Copilot is unavailable. Keeping regular suggestions.',
     });
   }
 
@@ -542,6 +591,8 @@ export function startWorkingEditorRuntime(options: WorkingEditorBootOptions): Wo
       ? [KeyMod.CtrlCmd | KeyMod.Alt | KeyCode.KeyG] : [];
     control.addAction({ id: 'editor.toggleSuggestionMode', label: 'Toggle Copilot Suggestions',
       keybindings: keybinding, contextMenuGroupId: 'navigation', run: toggleCopilot });
+    control.addAction({ id: 'editor.copilotSignOut', label: 'Sign Out of GitHub Copilot',
+      keybindings: [], contextMenuGroupId: 'navigation', run: async () => promptCopilot(true) });
   }
   const wrap = localWordWrap(rendererContext.identity.mainPageClientInstanceId ?? rendererContext.identity.clientInstanceId);
   function refreshWrap(touch = false): void {
@@ -1396,10 +1447,19 @@ export function startWorkingEditorRuntime(options: WorkingEditorBootOptions): Wo
           requestId, path: file, language, text, line: line - 1, character: column - 1, explicit,
         }, { timeoutMs: 11000 }));
         if (revision !== copilotToggleRevision) return;
+        if (reply.status === 'signed-out') { disableCopilot(); promptCopilot(false); return; }
         if (reply.status === 'unavailable') { disableCopilot(); return; }
         if (token.isCancellationRequested || candidate !== model || currentPath !== file ||
           candidate.getVersionId?.() !== version) return;
-        return { items: copilotInlineItems(reply.result, line, column) };
+        if (reply.status === 'invalid-document' || reply.status === 'outside-workspace' ||
+            reply.status === 'request-failed' || reply.status === 'timeout') {
+          console.warn('[copilot] completion', reply.status, typeof reply.code === 'number' ? reply.code : '');
+          return;
+        }
+        const items = copilotInlineItems(reply.result, line, column);
+        const raw = recordValue(reply.result).items;
+        console.debug('[copilot] completion counts', { received: isUnknownArray(raw) ? raw.length : null, accepted: items.length });
+        return { items };
       } catch {
         if (!token.isCancellationRequested && revision === copilotToggleRevision) disableCopilot();
       } finally {
@@ -1828,6 +1888,7 @@ export function startWorkingEditorRuntime(options: WorkingEditorBootOptions): Wo
     void replay.then(() => {
       if (revision === wbaConnectionRevision) {
         requestWbaActiveModelSynchronization(reason);
+        restoreCopilot();
       }
     });
   }
@@ -2827,6 +2888,7 @@ export function startWorkingEditorRuntime(options: WorkingEditorBootOptions): Wo
           runIssuesCommand: runIssuesCommand,
           runFindCommand: runFindCommand,
           runEditCommand(_target, command) {
+            if (command === 'editor.copilotSignOut') { promptCopilot(true); return true; }
             if (command === 'editor.toggleSuggestionMode') {
               void toggleCopilot();
               return true;
@@ -2878,10 +2940,12 @@ export function startWorkingEditorRuntime(options: WorkingEditorBootOptions): Wo
               : typeof event.to === "string"
                 ? event.to
                 : null;
+          if (project && project !== win.__te2AdapterProject) disableCopilot();
           win.__te2AdapterReady = event.readyForDocumentOpen === true;
           if (project) win.__te2AdapterProject = project;
           if (event.readyForDocumentOpen === true) {
             win.__te2ProjectSwitchInProgress = false;
+            restoreCopilot();
             try {
               workbenchRuntime.wbEndProjectSwitch(event);
             } catch (_) {}
@@ -2911,7 +2975,8 @@ export function startWorkingEditorRuntime(options: WorkingEditorBootOptions): Wo
         });
         runtimeSocketListeners.listen(wbaRpcSocket, "disconnect", () => {
           console.warn("[wba] socket disconnected");
-          if (copilotActive) disableCopilot();
+          cancelCopilotFlow();
+          if (copilotActive) applySuggestionMode(false);
           wbaConnectionRevision += 1;
           hoverCommands?.reset();
           quickFixes?.reset();

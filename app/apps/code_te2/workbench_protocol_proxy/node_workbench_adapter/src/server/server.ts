@@ -626,7 +626,8 @@ async function handleJsonRpc(
     return { ...buildJsonRpcErrorReply(id, -32601, "runtimeDebug.pipeOnly") };
   }
 
-  if (["copilot.status", "copilot.complete", "copilot.cancel", "copilot.disable"].includes(method)) {
+  if (["copilot.status", "copilot.complete", "copilot.cancel", "copilot.disable",
+       "copilot.signIn", "copilot.signInConfirm", "copilot.signOut"].includes(method)) {
     if (!context?.connectionId) return { ...buildJsonRpcErrorReply(id, -32601, "copilot.editorSocketOnly") };
     const result = await handleCopilotSuggestion(
       context.connectionId, state.session.workspaceFolder, method, isRecord(params) ? params : {},

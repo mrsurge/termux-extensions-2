@@ -1,5 +1,6 @@
 import { isUnknownArray } from './src/rpc/value-types.ts';
 import { localWordWrap } from './src/local-word-wrap.ts';
+import { bindSuggestionMode } from './main_page/frontend/ui/suggestion-mode.ts';
 // /data/data/com.termux/files/home/mrselect/app/apps/code_te2/main.ts
 // app/apps/code_te2/main.ts
 // Inline Monaco editor integration
@@ -1615,13 +1616,23 @@ export default async function initFileEditor(rootEl: HTMLElement, api: HostApi, 
   });
 
   const stopWrapMenu = wrap.listen(() => setMenuChecked(miToggleWrap, wrap.value(null)));
-  bindMenuToggle(requireEl('#mi-toggle-copilot'), async () => {
+  bindMenuToggle(requireEl('#mi-copilot-sign-out'), async () => {
+    try {
+      await uiIpcConnections.requestBackendEditorCommand({ command: 'editor.copilotSignOut' });
+    } catch { host.toast('Could not open Copilot sign-out.'); }
+  });
+  const copilotMenu = requireEl('#mi-toggle-copilot');
+  const suggestionButton = requireEl('#suggestion-mode');
+  const stopSuggestionMode = bindSuggestionMode(clientId, copilotMenu, suggestionButton, toggleSuggestionMode);
+  window.addEventListener('pagehide', stopSuggestionMode, { once: true });
+  async function toggleSuggestionMode() {
     try {
       await uiIpcConnections.requestBackendEditorCommand({ command: 'editor.toggleSuggestionMode' });
     } catch {
       host.toast('Could not switch suggestion mode.');
     }
-  });
+  }
+  bindMenuToggle(copilotMenu, toggleSuggestionMode);
   window.addEventListener('pagehide', stopWrapMenu, { once: true });
   installSimplePreferenceMenuActions({
     toggleWrapDefault: () => wrap.toggle(null, editorViewState?.wordWrap === true),

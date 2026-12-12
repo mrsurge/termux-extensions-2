@@ -11,6 +11,7 @@ class CopilotSession {
   request: { id: string; abort: AbortController } | undefined;
   document: { uri: string; language: string; version: number } | undefined;
   authLost = false;
+  flow: { deadline: number; confirming: boolean } | undefined;
   idle: ReturnType<typeof setTimeout> | undefined;
 
   constructor(workspace: string, entrypoint: string, node: string) {
@@ -33,10 +34,39 @@ class CopilotSession {
 }
 
 const sessions = new Map<string, CopilotSession>();
+const starting = new Map<string, Promise<CopilotSession>>();
 
 export function dropCopilotSession(key: string): void {
+  starting.delete(key);
   sessions.get(key)?.close();
   sessions.delete(key);
+}
+
+async function acquireSession(key: string, workspace: string): Promise<CopilotSession> {
+  const live = sessions.get(key);
+  if (live?.peer.connected && live.workspace === workspace) return live;
+  const pending = starting.get(key);
+  if (pending) return pending;
+  dropCopilotSession(key);
+  for (const [id, existing] of sessions) {
+    if (!existing.peer.connected) dropCopilotSession(id);
+  }
+  if (sessions.size + starting.size >= 8) throw new Error('Copilot session limit');
+  const opening = resolveNode().then(node => {
+    if (starting.get(key) !== opening) throw new Error('Cancelled');
+    const entrypoint = process.env.TE2_COPILOT_SERVER ||
+      path.resolve(path.dirname(node), '../lib/node_modules/@github/copilot-language-server/dist/language-server.js');
+    if (!path.isAbsolute(entrypoint) || !path.isAbsolute(node) || !existsSync(entrypoint)) {
+      throw new Error('Copilot unavailable');
+    }
+    const session = new CopilotSession(workspace, entrypoint, node);
+    sessions.set(key, session);
+    armIdle(key, session);
+    return session;
+  });
+  starting.set(key, opening);
+  try { return await opening; }
+  finally { if (starting.get(key) === opening) starting.delete(key); }
 }
 
 function resolveNode(): Promise<string> {
@@ -65,8 +95,7 @@ export async function handleCopilotSuggestion(
 ): Promise<Record<string, unknown>> {
   let session = sessions.get(key);
   if (method === 'copilot.disable' || (session && session.workspace !== workspace)) {
-    session?.close();
-    sessions.delete(key);
+    dropCopilotSession(key);
     session = undefined;
   }
   if (method === 'copilot.disable') return { status: 'disabled' };
@@ -76,52 +105,67 @@ export async function handleCopilotSuggestion(
   }
   if (!workspace || !path.isAbsolute(workspace)) return { status: 'unavailable' };
   try {
-    if (method === 'copilot.status') {
-      if (!session?.peer.connected) {
-        session?.close();
-        sessions.delete(key);
-        for (const [id, existing] of sessions) {
-          if (!existing.peer.connected) sessions.delete(id);
-        }
-        if (sessions.size >= 8) return { status: 'unavailable' };
-        const node = await resolveNode();
-        const entrypoint = process.env.TE2_COPILOT_SERVER ||
-          path.resolve(path.dirname(node), '../lib/node_modules/@github/copilot-language-server/dist/language-server.js');
-        if (!path.isAbsolute(entrypoint) || !path.isAbsolute(node) || !existsSync(entrypoint)) {
-          return { status: 'unavailable' };
-        }
-        session = new CopilotSession(workspace, entrypoint, node);
-        sessions.set(key, session);
-      }
+    if (method === 'copilot.status' || method === 'copilot.signIn' || method === 'copilot.signOut' ||
+        method === 'copilot.signInConfirm') {
+      if (method !== 'copilot.signInConfirm') session = await acquireSession(key, workspace);
+      if (!session || session.workspace !== workspace) return { status: 'unavailable' };
       await session.initialized;
+      if (sessions.get(key) !== session) return { status: 'unavailable' };
+      if (method === 'copilot.signOut') {
+        session.request?.abort.abort();
+        await session.peer.request('signOut', {});
+      } else if (method === 'copilot.signIn') {
+        if (session.flow) return { status: 'busy' };
+        const flow = await session.peer.request('signIn', {}, undefined, 15000);
+        if (!flow || typeof flow !== 'object' || !('status' in flow)) throw new Error('Invalid sign-in response');
+        if (flow.status === 'PromptUserDeviceFlow') {
+          if (!('userCode' in flow) || typeof flow.userCode !== 'string' ||
+              !/^[A-Z0-9-]{6,20}$/i.test(flow.userCode) ||
+              !('verificationUri' in flow) || flow.verificationUri !== 'https://github.com/login/device' ||
+              !('expiresIn' in flow) || typeof flow.expiresIn !== 'number' ||
+              !Number.isSafeInteger(flow.expiresIn) || flow.expiresIn < 1 || flow.expiresIn > 1800) {
+            throw new Error('Invalid device challenge');
+          }
+          session.flow = { deadline: Date.now() + flow.expiresIn * 1000, confirming: false };
+          return { status: 'pending', userCode: flow.userCode, verificationUri: flow.verificationUri, expiresIn: flow.expiresIn };
+        }
+        if (flow.status !== 'AlreadySignedIn') throw new Error('Sign-in failed');
+      } else if (method === 'copilot.signInConfirm') {
+        if (!session.flow || session.flow.confirming) return { status: 'unavailable' };
+        const remaining = session.flow.deadline - Date.now();
+        if (remaining <= 0) { dropCopilotSession(key); return { status: 'expired' }; }
+        session.flow.confirming = true;
+        await session.peer.request('signInConfirm', {}, undefined, remaining + 15000);
+        session.flow = undefined;
+      } else if (session.flow) return { status: 'pending' };
       const status = await checkCopilotStatus(session.peer);
-      if (status !== 'authorized') {
+      if (sessions.get(key) !== session) return { status: 'unavailable' };
+      if (status !== 'authorized' || method === 'copilot.signOut') {
         session.close();
         if (sessions.get(key) === session) sessions.delete(key);
       } else { session.authLost = false; armIdle(key, session); }
       return { status };
     }
-    if (method !== 'copilot.complete' || !session?.peer.connected) return { status: 'unavailable' };
+    if (method !== 'copilot.complete' || !session?.peer.connected || session.flow) return { status: 'unavailable' };
     armIdle(key, session);
     const { requestId, path: file, language, text, line, character } = params;
     if (typeof requestId !== 'string' || typeof file !== 'string' || !path.isAbsolute(file) ||
       typeof language !== 'string' || typeof text !== 'string' || text.length > 512_000 ||
       typeof line !== 'number' || !Number.isSafeInteger(line) || line < 0 ||
-      typeof character !== 'number' || !Number.isSafeInteger(character) || character < 0) return { items: [] };
+      typeof character !== 'number' || !Number.isSafeInteger(character) || character < 0) return { status: 'invalid-document' };
     const relative = path.relative(workspace, file);
-    if (!relative || relative === '..' || relative.startsWith('..' + path.sep) || path.isAbsolute(relative)) return { items: [] };
+    if (!relative || relative === '..' || relative.startsWith('..' + path.sep) || path.isAbsolute(relative)) return { status: 'outside-workspace' };
     session.request?.abort.abort();
     const abort = new AbortController();
     session.request = { id: requestId, abort };
     try {
       await session.initialized;
       if (abort.signal.aborted && !session.authLost) return { items: [] };
-      const status = session.authLost ? 'unavailable' :
-        await checkCopilotStatus(session.peer).catch(() => 'unavailable');
+      const status = await checkCopilotStatus(session.peer).catch(() => 'unavailable');
       if (status !== 'authorized') {
         session.close();
         if (sessions.get(key) === session) sessions.delete(key);
-        return { status: 'unavailable' };
+        return { status };
       }
       if (abort.signal.aborted) return { items: [] };
       const uri = pathToFileURL(file).href;
@@ -141,8 +185,13 @@ export async function handleCopilotSuggestion(
         formattingOptions: { tabSize: 4, insertSpaces: true },
       }, abort.signal, 4000);
       return { result };
-    } catch {
-      return session.peer.connected && !session.authLost ? { items: [] } : { status: 'unavailable' };
+    } catch (error) {
+      if (!session.peer.connected || session.authLost) return { status: 'unavailable' };
+      if (abort.signal.aborted) return { items: [] };
+      const message = error instanceof Error ? error.message : '';
+      const code = /^Copilot LSP request failed \((-?\d+)\)$/.exec(message)?.[1];
+      return { status: message === 'Copilot request timed out' ? 'timeout' : 'request-failed',
+        ...(code ? { code: Number(code) } : {}) };
     } finally {
       if (session.request?.abort === abort) session.request = undefined;
     }

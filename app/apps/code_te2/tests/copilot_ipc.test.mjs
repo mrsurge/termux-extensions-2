@@ -9,6 +9,27 @@ import { copilotInlineItems } from '../monaco_editor/copilot-inline-items.ts';
 
 const fixture = fileURLToPath(new URL('./fixtures/copilot-ipc-fixture.cjs', import.meta.url));
 
+test('device confirmation is private to the initiating peer and rechecks status', async () => {
+  const original = process.env.TE2_COPILOT_SERVER;
+  process.env.TE2_COPILOT_SERVER = fixture;
+  const call = (method, key = 'device-test') => handleCopilotSuggestion(key, '/synthetic-project', method, {});
+  try {
+    assert.deepEqual(await call('copilot.signIn'), { status: 'pending', userCode: 'TEST-CODE',
+      verificationUri: 'https://github.com/login/device', expiresIn: 900 });
+    assert.equal((await call('copilot.signInConfirm', 'other-client')).status, 'unavailable');
+    assert.equal((await call('copilot.complete')).status, 'unavailable');
+    assert.equal((await call('copilot.signInConfirm')).status, 'authorized');
+    assert.equal((await call('copilot.signOut')).status, 'signed-out');
+    await call('copilot.signIn');
+    await call('copilot.disable');
+    assert.equal((await call('copilot.signInConfirm')).status, 'unavailable');
+  } finally {
+    await call('copilot.disable');
+    if (original === undefined) delete process.env.TE2_COPILOT_SERVER;
+    else process.env.TE2_COPILOT_SERVER = original;
+  }
+});
+
 test('the emitted WBA Copilot module and its runtime imports load', async () => {
   const built = await import('../workbench_protocol_proxy/node_workbench_adapter/dist/server/copilot-suggestions.mjs');
   assert.equal(typeof built.handleCopilotSuggestion, 'function');
@@ -55,8 +76,12 @@ test('WBA only opens documents after opt-in and authorization; converts ghost te
     assert.deepEqual(await call('copilot.complete', input), { status: 'unavailable' });
     process.env.TE2_TEST_COPILOT_AUTH = '1';
     assert.deepEqual(await call('copilot.status'), { status: 'authorized' });
-    assert.deepEqual(await call('copilot.complete', { ...input, path: '/outside.ts' }), { items: [] });
+    assert.deepEqual(await call('copilot.complete', { ...input, path: '/outside.ts' }), { status: 'outside-workspace' });
     const reply = await call('copilot.complete', input);
+    assert.equal(reply.result.trigger, 2);
+    assert.equal((await call('copilot.complete', { ...input, explicit: true })).result.trigger, 1);
+    assert.deepEqual(await call('copilot.complete', { ...input, text: 'force error' }),
+      { status: 'request-failed', code: -32602 });
     assert.deepEqual(copilotInlineItems(reply.result, 1, 1), [{
       insertText: 'synthetic fixture', range: { startLineNumber: 1, endLineNumber: 1, startColumn: 1, endColumn: 1 },
     }]);
