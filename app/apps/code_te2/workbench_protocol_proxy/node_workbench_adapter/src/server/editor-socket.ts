@@ -28,6 +28,7 @@ export type JsonRpcReply = Record<string, unknown> | null;
 export interface EditorWbaRequestContext {
   clientInstanceId: string;
   windowId: string | null;
+  connectionId?: string;
 }
 
 export interface EditorWbaSocketRuntime {
@@ -35,6 +36,7 @@ export interface EditorWbaSocketRuntime {
     request: unknown,
     context?: EditorWbaRequestContext,
   ): Promise<JsonRpcReply>;
+  onDisconnect?(context: EditorWbaRequestContext): void;
   nowMs(): number;
   log: (...args: unknown[]) => void;
 }
@@ -140,6 +142,7 @@ export function attachEditorWbaSocket(
   namespace.on("connection", (socket) => {
     const context: EditorWbaRequestContext = {
       clientInstanceId: String(socket.data.clientInstanceId),
+      connectionId: socket.id,
       windowId: typeof socket.data.windowId === "string"
         ? socket.data.windowId
         : null,
@@ -189,6 +192,7 @@ export function attachEditorWbaSocket(
     });
 
     socket.on("disconnect", (reason) => {
+      runtime.onDisconnect?.(context);
       runtime.log(
         JSON.stringify({
           type: "wba/socket/disconnect",

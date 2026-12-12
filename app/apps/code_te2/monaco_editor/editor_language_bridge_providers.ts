@@ -158,8 +158,9 @@ interface MonacoRangeLike {
   endColumn?: number;
 }
 
-interface MonacoCancellationTokenLike {
+export interface MonacoCancellationTokenLike {
   isCancellationRequested?: boolean;
+  onCancellationRequested?(callback: () => void): { dispose(): void };
 }
 
 // Basedpyright can register before its first semantic result is ready. VS Code
@@ -407,6 +408,9 @@ interface MonacoLike {
 }
 
 interface CreateEditorLanguageBridgeProvidersDeps {
+  copilotActive?(): boolean;
+  provideCopilot?(model: MonacoModelLike, line: number, column: number,
+    explicit: boolean, token: MonacoCancellationTokenLike): Promise<unknown>;
   getMonaco(): MonacoLike | null;
   getLanguageWorkersEnabled(): boolean;
   getDisableSemanticTokens(): boolean;
@@ -841,6 +845,7 @@ export function createEditorLanguageBridgeProviders(
   };
 } {
   let disposed = false;
+  let copilotRegistered = false;
   const staticProviderDisposables = new Set<MonacoDisposableLike>();
   const emitterCleanups = new Set<() => void>();
   const providerFacades = new WeakMap<MonacoLanguagesLike, MonacoLanguagesLike>();
@@ -1710,7 +1715,7 @@ export function createEditorLanguageBridgeProviders(
       monacoRef.languages.registerInlineCompletionsProvider(langId, {
         __te2ProviderKey: JSON.stringify([langId, nextSignature]),
         provideInlineCompletions(model, position, context) {
-          if (disposed) return undefined;
+          if (disposed || deps.copilotActive?.()) return undefined;
           try {
             deps.flushMirrorDebounce();
             return provideWorkbenchInlineCompletionsFromVscodeMainThread({
@@ -2268,6 +2273,19 @@ export function createEditorLanguageBridgeProviders(
     try {
       const monacoRef = deps.getMonaco();
       if (!monacoRef || !monacoRef.languages) return;
+      if (!copilotRegistered && deps.provideCopilot && monacoRef.languages.registerInlineCompletionsProvider) {
+        retainStaticProvider(monacoRef.languages.registerInlineCompletionsProvider('*', {
+          __te2ProviderKey: 'te2-copilot',
+          displayName: 'GitHub Copilot',
+          debounceDelayMs: 225,
+          provideInlineCompletions(model, position, context, token) {
+            if (!deps.copilotActive?.() || !position.lineNumber || !position.column) return undefined;
+            return deps.provideCopilot?.(model, position.lineNumber, position.column, context.triggerKind === 0, token);
+          },
+          disposeInlineCompletions() {},
+        }));
+        copilotRegistered = true;
+      }
 
       const doRegister = (targets: Set<string>) => {
         if (disposed) return;

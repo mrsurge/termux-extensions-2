@@ -17,6 +17,7 @@ import type {
 } from "./request-dispatch";
 import { formatErrorMessage } from "./error-format.ts";
 import { sendWebviewResourceResponse } from "./webview-resource-response.ts";
+import { dropCopilotSession, handleCopilotSuggestion } from "./copilot-suggestions.ts";
 import { createStaticAssetLoader, PipeOutputWriter, runtimeIo } from "./runtime-io.ts";
 import { WbaRuntimeDebug, completionTrace, runtimeDebugEnabled } from "./runtime-debug.ts";
 
@@ -625,6 +626,14 @@ async function handleJsonRpc(
     return { ...buildJsonRpcErrorReply(id, -32601, "runtimeDebug.pipeOnly") };
   }
 
+  if (["copilot.status", "copilot.complete", "copilot.cancel", "copilot.disable"].includes(method)) {
+    if (!context?.connectionId) return { ...buildJsonRpcErrorReply(id, -32601, "copilot.editorSocketOnly") };
+    const result = await handleCopilotSuggestion(
+      context.connectionId, state.session.workspaceFolder, method, isRecord(params) ? params : {},
+    );
+    return { jsonrpc: "2.0", id, result };
+  }
+
   const dispatched = await dispatchJsonRpcRequest(
     {
       wb,
@@ -819,6 +828,7 @@ const server = bunEngine ? null : http.createServer(handleHttp);
 
 editorWbaSocketServer = attachEditorWbaSocket(server, {
   handleJsonRpc,
+  onDisconnect: context => { if (context.connectionId) dropCopilotSession(context.connectionId); },
   nowMs,
   log: (...args: unknown[]) => console.log(...args),
 }, bunEngine ? io => bunEngine?.bind(io) : undefined);

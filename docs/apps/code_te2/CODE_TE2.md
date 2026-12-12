@@ -2447,6 +2447,21 @@ or reapply a stale baseline.
 
 ## 14) Workbench Adapter and Extension-Host Protocol
 
+### Optional Copilot ghost text
+
+**Editor → Toggle Copilot Suggestions** (also a Monaco command and
+Ctrl/Cmd+Alt+G) starts the standalone GitHub Copilot Language Server on demand.
+It is separate from code-server's extension-host providers. Code TE2 does not
+install the server or implement sign-in. If it is missing or signed out, the
+editor keeps normal suggestions. An opt-in ends when the editor reconnects.
+
+Install `@github/copilot-language-server` in the backend's Node environment.
+WBA looks next to the Node installation for the npm global package, or accepts
+an absolute `TE2_COPILOT_SERVER` path to `dist/language-server.js` and an
+optional absolute `TE2_COPILOT_NODE` Node executable path in its environment.
+After authorization, inline requests can send the current unsaved document
+snapshot to GitHub Copilot. Other documents are not mirrored to that process.
+
 The workbench adapter is the headless VS Code client between the direct editor
 lane and the remote code-server extension host. Editable sources are
 `workbench_protocol_proxy/node_workbench_adapter/src/server/server.ts` and

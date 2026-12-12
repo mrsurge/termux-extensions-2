@@ -127,6 +127,7 @@ interface MonacoRuntimeGlobal {
     Shift?: number;
   };
   KeyCode?: {
+    KeyG?: number;
     KeyS?: number;
     F8?: number;
   };

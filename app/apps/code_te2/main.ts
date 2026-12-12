@@ -1615,6 +1615,13 @@ export default async function initFileEditor(rootEl: HTMLElement, api: HostApi, 
   });
 
   const stopWrapMenu = wrap.listen(() => setMenuChecked(miToggleWrap, wrap.value(null)));
+  bindMenuToggle(requireEl('#mi-toggle-copilot'), async () => {
+    try {
+      await uiIpcConnections.requestBackendEditorCommand({ command: 'editor.toggleSuggestionMode' });
+    } catch {
+      host.toast('Could not switch suggestion mode.');
+    }
+  });
   window.addEventListener('pagehide', stopWrapMenu, { once: true });
   installSimplePreferenceMenuActions({
     toggleWrapDefault: () => wrap.toggle(null, editorViewState?.wordWrap === true),

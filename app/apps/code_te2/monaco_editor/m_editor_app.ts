@@ -1,5 +1,6 @@
 import { observeFontLigatures } from './font_ligatures.ts';
-import { isUnknownArray } from '../src/rpc/value-types.ts';
+import { isUnknownArray, recordValue } from '../src/rpc/value-types.ts';
+import { copilotInlineItems } from './copilot-inline-items.ts';
 import { localWordWrap } from '../src/local-word-wrap.ts';
 import type { WorkingEditorMount } from './editor_mount.ts';
 import { buildUiUrl, fetchJsonWithBase } from "./editor_common_utils.ts";
@@ -105,7 +106,7 @@ import {
   ensurePlainEditorWithPrefs as ensurePlainEditorWithPrefsRuntime,
 } from "./editor_editor_lifecycle.ts";
 import { applyGitBaselines as applyGitBaselinesRuntime } from "./editor_git_baseline_runtime.ts";
-import { createEditorLanguageBridgeProviders } from "./editor_language_bridge_providers.ts";
+import { createEditorLanguageBridgeProviders, type MonacoModelLike, type MonacoCancellationTokenLike } from "./editor_language_bridge_providers.ts";
 import { registerEditorSaveMirrorSocketHandlers } from "./editor_save_mirror_socket_handlers.ts";
 import { getBooleanPref } from "./editor_pref_read_utils.ts";
 import { registerEditorRuntimeSocketHandlers } from "./editor_socket_runtime_handlers.ts";
@@ -202,6 +203,8 @@ interface MonacoRuntimeEditorLike {
   hasTextFocus?(): boolean;
   layout?(): void;
   addCommand?(keybinding: number, handler: () => void): void;
+  addAction?(action: { id: string; label: string; keybindings: number[];
+    contextMenuGroupId: string; run(): Promise<void> }): { dispose(): void };
   setModel?(model: MonacoRuntimeModelLike | null): void;
   getPosition?(): MonacoRuntimePositionLike | null;
   setPosition?(position: { lineNumber: number; column: number }): void;
@@ -492,6 +495,54 @@ export function startWorkingEditorRuntime(options: WorkingEditorBootOptions): Wo
     lifetime.addCleanup(() => options.mount.root.removeEventListener('code-te2:secondary-view-handoff', capture));
   }
   let cachedPrefs: CachedPrefsLike | null = null;
+  let copilotActive = false;
+  let copilotToggleRevision = 0;
+  let copilotRequestSequence = 0;
+
+  function applySuggestionMode(active: boolean): void {
+    copilotActive = active;
+    const normal = buildMonacoOptionsFromPrefsState(cachedPrefs, null);
+    (diffEditor?.getModifiedEditor?.() ?? editor)?.updateOptions?.({
+      quickSuggestions: active ? false : normal.quickSuggestions,
+      suggestOnTriggerCharacters: active ? false : normal.suggestOnTriggerCharacters,
+      inlineSuggest: { enabled: active },
+    });
+  }
+
+  function disableCopilot(): void {
+    ++copilotToggleRevision;
+    applySuggestionMode(false);
+    void editorWbaRpcCall('copilot.disable', {}, { timeoutMs: 2000 }).catch(() => {});
+  }
+
+  async function toggleCopilot(): Promise<void> {
+    if (copilotActive) {
+      disableCopilot();
+      return;
+    }
+    const revision = ++copilotToggleRevision;
+    const status = await editorWbaRpcCall('copilot.status', {}, { timeoutMs: 11000 }).catch(() => null);
+    if (revision !== copilotToggleRevision || lifetime.isDisposed()) return;
+    const authStatus = recordValue(status).status;
+    const authorized = authStatus === 'authorized';
+    applySuggestionMode(authorized);
+    if (!authorized) editorRpcNotify(EDITOR_RPC_METHODS.notifyPublish, {
+      message: authStatus === 'signed-out'
+        ? 'Copilot is signed out. Keeping regular suggestions.'
+        : 'Copilot is unavailable. Keeping regular suggestions.',
+    });
+  }
+
+  const copilotActions = new WeakSet<MonacoRuntimeEditorLike>();
+  function bindSuggestionCommand(control: MonacoRuntimeEditorLike | null | undefined): void {
+    if (!control?.addAction || copilotActions.has(control)) return;
+    copilotActions.add(control);
+    const { KeyMod, KeyCode } = window.monaco ?? {};
+    const keybinding = KeyMod?.CtrlCmd && KeyMod.Alt && KeyCode?.KeyG
+      ? [KeyMod.CtrlCmd | KeyMod.Alt | KeyCode.KeyG] : [];
+    control.addAction({ id: 'editor.toggleSuggestionMode', label: 'Toggle Copilot Suggestions',
+      keybindings: keybinding, contextMenuGroupId: 'navigation', run: toggleCopilot });
+  }
   const wrap = localWordWrap(rendererContext.identity.mainPageClientInstanceId ?? rendererContext.identity.clientInstanceId);
   function refreshWrap(touch = false): void {
     const wordWrap = wrap.value(currentPath, cachedPrefs ? getBooleanPref(cachedPrefs, 'wordWrap') : undefined, touch) ? 'on' : 'off';
@@ -1328,6 +1379,33 @@ export function startWorkingEditorRuntime(options: WorkingEditorBootOptions): Wo
     typeof createEditorWorkbenchLanguageCatalogRuntime
   > | null = null;
   var languageBridgeProviders = createEditorLanguageBridgeProviders({
+    copilotActive: () => copilotActive,
+    async provideCopilot(candidate: MonacoModelLike, line: number, column: number,
+      explicit: boolean, token: MonacoCancellationTokenLike) {
+      const file = currentPath;
+      if (!copilotActive || !file || candidate !== model || token.isCancellationRequested) return;
+      const text = candidate.getValue?.(), language = candidate.getLanguageId?.();
+      if (typeof text !== 'string' || text.length > 512000 || !language) return;
+      const revision = copilotToggleRevision, version = candidate.getVersionId?.();
+      const requestId = String(++copilotRequestSequence);
+      const cancel = token.onCancellationRequested?.(() => {
+        void editorWbaRpcCall('copilot.cancel', { requestId }, { timeoutMs: 2000 }).catch(() => {});
+      });
+      try {
+        const reply = recordValue(await editorWbaRpcCall('copilot.complete', {
+          requestId, path: file, language, text, line: line - 1, character: column - 1, explicit,
+        }, { timeoutMs: 11000 }));
+        if (revision !== copilotToggleRevision) return;
+        if (reply.status === 'unavailable') { disableCopilot(); return; }
+        if (token.isCancellationRequested || candidate !== model || currentPath !== file ||
+          candidate.getVersionId?.() !== version) return;
+        return { items: copilotInlineItems(reply.result, line, column) };
+      } catch {
+        if (!token.isCancellationRequested && revision === copilotToggleRevision) disableCopilot();
+      } finally {
+        cancel?.dispose();
+      }
+    },
     getMonaco: function () {
       return window.monaco || null;
     },
@@ -1801,7 +1879,9 @@ export function startWorkingEditorRuntime(options: WorkingEditorBootOptions): Wo
         ? textmateThemeOwnerRuntime.getThemeJsonCache()
         : {},
     );
-    return { ...result, wordWrap: wrap.value(currentPath, state ? result.wordWrap === 'on' : undefined) ? 'on' : 'off' };
+    return { ...result, ...(copilotActive ? {
+      quickSuggestions: false, suggestOnTriggerCharacters: false, inlineSuggest: { enabled: true },
+    } : {}), wordWrap: wrap.value(currentPath, state ? result.wordWrap === 'on' : undefined) ? 'on' : 'off' };
   }
 
   function ensureTe2DiffTheme(): void {
@@ -1827,6 +1907,7 @@ export function startWorkingEditorRuntime(options: WorkingEditorBootOptions): Wo
     },
     setEditor: function (value: MonacoRuntimeEditorLike | null) {
       editor = value;
+      bindSuggestionCommand(value);
       extensionEditorMenuRuntime?.attach(value);
       extensionEditorStateRuntime?.attach(value);
     },
@@ -1835,6 +1916,7 @@ export function startWorkingEditorRuntime(options: WorkingEditorBootOptions): Wo
     },
     setDiffEditor: function (value: MonacoRuntimeDiffEditorLike | null) {
       diffEditor = value;
+      bindSuggestionCommand(value?.getModifiedEditor?.());
     },
     getModel: function () {
       return model;
@@ -2744,7 +2826,13 @@ export function startWorkingEditorRuntime(options: WorkingEditorBootOptions): Wo
           },
           runIssuesCommand: runIssuesCommand,
           runFindCommand: runFindCommand,
-          runEditCommand: runEditCommand,
+          runEditCommand(_target, command) {
+            if (command === 'editor.toggleSuggestionMode') {
+              void toggleCopilot();
+              return true;
+            }
+            return runEditCommand(diffEditor?.getModifiedEditor?.() ?? editor, command);
+          },
         }) as Parameters<typeof registerEditorRuntimeSocketHandlers>[1],
       );
 
@@ -2823,6 +2911,7 @@ export function startWorkingEditorRuntime(options: WorkingEditorBootOptions): Wo
         });
         runtimeSocketListeners.listen(wbaRpcSocket, "disconnect", () => {
           console.warn("[wba] socket disconnected");
+          if (copilotActive) disableCopilot();
           wbaConnectionRevision += 1;
           hoverCommands?.reset();
           quickFixes?.reset();
