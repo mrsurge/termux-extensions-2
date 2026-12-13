@@ -158,8 +158,8 @@ def resolve_node_toolchain(
             return pair
 
     if sys.platform == "android" or str(source.get("PREFIX", "")).rstrip("/") == "/data/data/com.termux/files/usr":
-        prefix = Path(source.get("PREFIX") or "/data/data/com.termux/files/usr")
-        pair = _candidate_pair(prefix / "opt/nodejs-24/bin/node")
+        termux_prefix = Path(source.get("PREFIX") or "/data/data/com.termux/files/usr")
+        pair = _candidate_pair(termux_prefix / "opt/nodejs-24/bin/node")
         if pair is not None:
             return pair
 
@@ -181,10 +181,10 @@ def resolve_node_toolchain(
     home = Path(str(source.get("HOME") or Path.home())).expanduser()
     nvm_root = Path(str(source.get("NVM_DIR") or home / ".nvm")).expanduser()
     nvm_nodes = list(nvm_root.glob("versions/node/*/bin/node"))
-    nvm_nodes.sort(
-        key=lambda path: path.stat().st_mtime if path.exists() else 0,
-        reverse=True,
-    )
+    def modified_at(path: Path) -> float:
+        return path.stat().st_mtime if path.exists() else 0.0
+
+    nvm_nodes.sort(key=modified_at, reverse=True)
     for node in nvm_nodes:
         pair = _candidate_pair(node)
         if pair is not None:

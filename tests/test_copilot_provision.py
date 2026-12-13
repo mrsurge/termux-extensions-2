@@ -37,6 +37,11 @@ def test_android_private_watcher_and_verified_reuse(tmp_path: Path, monkeypatch:
         assert argv[-1] == "--version"
         return cp.VERSION
     monkeypatch.setattr(cp, "_run", run)
+    monkeypatch.setattr(cp, "copilot_root", lambda: root)
+    rg.unlink()
+    assert cp.install_copilot() == {"status": "failed", "message": "Install ripgrep in Termux and try again."}
+    assert not installs
+    rg.touch(mode=0o755)
     cp._provision(root)
     cp._provision(root)
     assert installs == ["runtime", "watcher"]

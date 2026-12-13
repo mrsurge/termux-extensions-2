@@ -20,10 +20,6 @@ DIST = Path("node_modules/@github/copilot-language-server/dist")
 WATCHER = Path("compiled/android/arm64/watcher.node")
 
 
-class MissingRipgrep(RuntimeError):
-    pass
-
-
 def copilot_root() -> Path:
     return (te2_data_home() / "copilot" / VERSION).resolve()
 
@@ -50,7 +46,8 @@ def _verify(root: Path, node: Path, env: dict[str, str], android: bool) -> None:
         raise ValueError("Unexpected Copilot version")
 
 
-def _provision(root: Path) -> None:
+def _provision(root: Path) -> str | None:
+    """Return a prerequisite hint, or None after successful verification."""
     node, npm = resolve_node_toolchain(node_override_key="TE2_COPILOT_NODE",
                                        npm_override_key="TE2_COPILOT_NPM")
     env = node_toolchain_env(node)
@@ -67,7 +64,7 @@ def _provision(root: Path) -> None:
     if android:
         rg = shutil.which("rg", path=env.get("PATH")) or ""
         if not rg:
-            raise MissingRipgrep
+            return "Install ripgrep in Termux and try again."
         env["GITHUB_COPILOT_RIPGREP_PATH_OVERRIDE"] = rg
     metadata: dict[str, object] = {"version": VERSION, "node": str(binary), "rg": rg,
                                    "android": android, "identity": identity}
@@ -78,7 +75,7 @@ def _provision(root: Path) -> None:
         if current.is_file() and current.read_text(encoding="utf8") == manifest:
             try:
                 _verify(root, binary, env, android)
-                return
+                return None
             except (OSError, subprocess.SubprocessError, ValueError):
                 pass
         with tempfile.TemporaryDirectory(dir=root.parent, prefix=".provision-") as temp:
@@ -102,15 +99,16 @@ def _provision(root: Path) -> None:
                 if old.exists():
                     old.rename(root)
                 raise
+    return None
 
 
 def install_copilot() -> dict[str, str]:
     try:
-        _provision(copilot_root())
+        hint = _provision(copilot_root())
+        if hint:
+            return {"status": "failed", "message": hint}
     except NodeToolchainError:
         return {"status": "failed", "message": "Node.js and npm are required on the server."}
-    except MissingRipgrep:
-        return {"status": "failed", "message": "Install ripgrep in Termux and try again."}
     except FileNotFoundError:
         return {"status": "failed", "message": "A required runtime file is missing."}
     except subprocess.TimeoutExpired:
