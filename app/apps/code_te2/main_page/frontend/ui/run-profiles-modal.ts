@@ -21,7 +21,7 @@ function configured(key: string, value: unknown): boolean {
   if (key === "showSaveWarning") return value === false;
   if (key === "saveDrafts") return value !== "included";
   if (key === "runningBehavior") return value !== "just save";
-  if (key === "afterRun") return value !== "closeOnSuccess";
+  if (key === "afterRun") return value !== "keepOutput";
   if (typeof value === "string") return Boolean(value.trim());
   if (typeof value === "object") return Object.keys(value).length > 0;
   return value !== false;

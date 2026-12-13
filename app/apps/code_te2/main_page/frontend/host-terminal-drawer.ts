@@ -1211,6 +1211,12 @@ export function createTerminalDrawer(options: TerminalDrawerOptions = {}): Termi
       }
     });
 
+    socket.on('terminal:task_replaced', msg => {
+      if (socket !== ws || !isRecord(msg) || msg.shell_id !== desiredShellId) return;
+      const next = optionalString(msg.next_shell_id);
+      if (next) emitTerminalRegister(next);
+    });
+
     socket.on('terminal:task_finished', async msg => {
       if (socket !== ws || !isRecord(msg)) return;
       const id = optionalString(msg.shell_id);
@@ -1218,6 +1224,8 @@ export function createTerminalDrawer(options: TerminalDrawerOptions = {}): Termi
       completedTaskId = shellId = id;
       const generation = ++taskViewGeneration;
       if (msg.retain === false) { await reconcileShells(id); return; }
+      const exit = typeof msg.exit_code === 'number' ? msg.exit_code : 'unknown';
+      const prompt = '\r\n[task exited: ' + exit + '] Terminal will be reused by tasks. Press Enter to exit.\r\n';
       try {
         const result = await terminalRequest<unknown>('task.history', {
           shell_id:id, cols:getTerminalCols(), rows:getTerminalRows(),
@@ -1226,9 +1234,11 @@ export function createTerminalDrawer(options: TerminalDrawerOptions = {}): Termi
         if (!isRecord(result) || typeof result.checkpoint_ansi !== 'string') throw new Error('Invalid task checkpoint');
         term.reset();
         term.write(result.checkpoint_ansi);
-        term.write('\r\n[task exited: '+(typeof msg.exit_code==='number'?msg.exit_code:'unknown')+'] Press Enter to exit.\r\n');
+        term.write(prompt);
       } catch (err) {
-        if (generation === taskViewGeneration) completedTaskId = null;
+        if (generation !== taskViewGeneration || !term || desiredShellId !== id) return;
+        term.reset();
+        term.write('[Task output unavailable]' + prompt);
         console.warn('Unable to load completed task output:', err);
       }
     });
@@ -1400,7 +1410,7 @@ export function createTerminalDrawer(options: TerminalDrawerOptions = {}): Termi
   async function open(requestedShellId?: string): Promise<void> {
     restoringShell = false;
     if (requestedShellId) {
-      if (shellId !== requestedShellId) previousShellId = shellId;
+      if (shellId !== requestedShellId && shellId !== completedTaskId && desiredShellId !== requestedShellId) previousShellId = shellId;
       desiredShellId = requestedShellId;
       shellId = requestedShellId;
       shellHistoryPrimed = false;

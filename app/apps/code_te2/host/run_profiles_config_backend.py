@@ -332,7 +332,7 @@ def _run_profile_contract() -> JsonMap:
         _field("afterRun", "After run", "select", options=[
             _option("closeOnSuccess", "Close on success"), _option("keepOutput", "Keep output open"),
             _option("alwaysClose", "Always close"),
-        ], visible_when=task) | {"defaultValue":"closeOnSuccess"},
+        ], visible_when=task) | {"defaultValue":"keepOutput"},
         _field("useCustomShell", "Use custom shell", "checkbox", visible_when=task),
         _field("customShell", "Custom shell command", "text", placeholder="bash --rcfile .venv/bin/activate -i",
                visible_when={**task, "and": {"field":"useCustomShell","equals":True}}),

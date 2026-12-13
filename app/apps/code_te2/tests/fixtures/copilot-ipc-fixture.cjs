@@ -34,12 +34,24 @@ process.on('message', message => {
       document = { ...document, ...message.params.textDocument, text: message.params.contentChanges[0].text };
       break;
     case 'textDocument/inlineCompletion':
+      if (document?.text === 'next\nold') { respond({items:[]}); break; }
       if (document?.text === 'force error') {
         process.send({ jsonrpc: '2.0', id: message.id, error: { code: -32602, message: 'private detail' } });
         break;
       }
       respond({ trigger: message.params.context.triggerKind, items: [{ insertText: document?.text, command: { command: 'should.not.run' } }] });
       break;
+    case 'textDocument/copilotInlineEdit': {
+      const target = message.params.textDocument;
+      const edit = { text:'new', range:{start:{line:1,character:0},end:{line:1,character:3}},
+        command:{command:'untrusted'} };
+      respond({edits:[
+        {...edit, text:'other', textDocument:{...target,uri:'file:///different.ts'}},
+        {...edit, text:'stale', textDocument:{...target,version:target.version-1}},
+        {...edit, textDocument:target},
+      ]});
+      break;
+    }
     case '$/cancelRequest': cancelled = true; break;
     case 'test.cancelled': respond(cancelled); break;
     case 'shutdown': respond(null); break;

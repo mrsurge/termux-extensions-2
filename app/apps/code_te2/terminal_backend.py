@@ -209,9 +209,14 @@ async def _resolve_terminal_shell_id(
     shell_project_path = history_store.get_active_project()
     if shell_id != "auto":
         rec = await mgr.get_shell(shell_id)
+        if rec and rec.status == "exited" and (rec.label or "").startswith("code-editor-terminal:task:"):
+            _record_terminal_manager_shell(shell_id, rec)
         if not rec or rec.status != "running" or not rec.pid:
             raise RuntimeError("Shell is not running")
-        _record_terminal_manager_shell(shell_id, rec)
+        # The exit notification may have overtaken the manager's response.
+        observed = get_terminal_shell_fact(shell_id)
+        if not observed or observed.status != "exited":
+            _record_terminal_manager_shell(shell_id, rec)
         return shell_id, shell_project_path
 
     saved_shell_id = history_store.get_terminal_shell_id(shell_project_path)
@@ -505,8 +510,11 @@ class TerminalSocketIONamespace(NativeNamespace):
         lines = _as_int(payload.get("rows"), DEFAULT_LINES)
         history_store = get_history_store()
         mgr = await _get_terminal_manager()
-        fact = get_terminal_shell_fact(requested_shell_id)
-        if fact and fact.status == "exited" and (project := history_store.get_active_project()):
+        async def bind_finished() -> bool:
+            fact = get_terminal_shell_fact(requested_shell_id)
+            project = history_store.get_active_project()
+            if not fact or fact.status != "exited" or not project:
+                return False
             from .runner_profile_shell_manager import task_terminal_label_prefix
             if fact.label.startswith(task_terminal_label_prefix(Path(project))):
                 tab = ProjectSidecar.load_or_create(project).terminal_task_tabs().get(requested_shell_id)
@@ -515,7 +523,12 @@ class TerminalSocketIONamespace(NativeNamespace):
                     "shell_id": requested_shell_id, "exit_code": fact.exit_code,
                     "retain": tab is not None and _keep_finished_task(tab, fact.exit_code),
                 }, sid)
-                return
+                await _emit_terminal_shell_list_to_sid(sid, project)
+                return True
+            return False
+
+        if await bind_finished():
+            return
         try:
             shell_id, shell_project_path = await _resolve_terminal_shell_id(
                 requested_shell_id,
@@ -523,6 +536,8 @@ class TerminalSocketIONamespace(NativeNamespace):
                 history_store=history_store,
             )
         except Exception as exc:
+            if await bind_finished():
+                return
             await _socket(self).emit(
                 "terminal:error",
                 {"message": str(exc), "shell_id": requested_shell_id, "ts": int(time.time() * 1000)},
@@ -537,6 +552,8 @@ class TerminalSocketIONamespace(NativeNamespace):
             client_id=client_id,
             project_path=shell_project_path,
         )
+        if await bind_finished():
+            return
         bind_generation = await _next_terminal_bind_generation(sid)
 
         await _socket(self).emit(
@@ -769,19 +786,38 @@ def _keep_finished_task(tab: JsonObject, exit_code: int | None) -> bool:
 
 async def launch_task_terminal_tab(match: RunProfileMatch, *, custom_shell: str | None,
                                    after_run: AfterRun) -> JsonObject:
-    from .runner_profile_shell_manager import ensure_task_terminal
+    from .runner_profile_shell_manager import ensure_task_terminal, task_terminal_label_prefix
     record, reused = await ensure_task_terminal(
         project_root=match.project_root, profile=match.profile, matched_path=match.active_file,
         custom_shell=custom_shell, after_run=after_run,
     )
     project = str(match.project_root)
     sidecar = ProjectSidecar.load_or_create(project)
+    # Claim only a finished, retained task slot. Live jobs and interactive
+    # shells keep their own PTYs, even if Play is pressed concurrently.
+    replaced = None
+    if not reused:
+        for old_id, tab in reversed(sidecar.terminal_task_tabs().items()):
+            old = get_terminal_shell_fact(old_id)
+            if (old_id != record.id and old and old.status == "exited"
+                    and old.label.startswith(task_terminal_label_prefix(match.project_root))
+                    and _keep_finished_task(tab, old.exit_code)):
+                replaced = old_id
+                sidecar.forget_terminal_task(old_id)
+                break
     sidecar.remember_terminal_task(record.id, match.profile.profile_id, after_run)
     # A fast exit can be reported before spawn's initial record arrives.
     current = get_terminal_shell_fact(record.id)
     if current is None or current.status != "exited":
         _ = record_terminal_shell_fact({"id": record.id, "label": record.label, "status": record.status,
                                        "pid": record.pid, "exit_code": record.exit_code, "stdout_log": record.stdout_log})
+    if replaced:
+        await _emit_terminal_to_shell("terminal:task_replaced", {
+            "shell_id": replaced, "next_shell_id": record.id,
+        }, replaced)
+        if await _destroy_editor_shell(replaced):
+            _ = remove_terminal_shell_fact(replaced)
+        await _remove_terminal_fws_projection(replaced)
     await _broadcast_terminal_shell_list(project)
     return {"shell_id": record.id, "reused": reused, "project_path": project}
 

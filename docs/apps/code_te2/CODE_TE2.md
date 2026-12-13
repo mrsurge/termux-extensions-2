@@ -2447,16 +2447,22 @@ or reapply a stale baseline.
 
 ## 14) Workbench Adapter and Extension-Host Protocol
 
-### Optional Copilot ghost text
+### Optional Copilot ghost text and next edits
 
-**Editor → Toggle Copilot Suggestions** (also a Monaco command and
+**Editor → Copilot Suggestions** (also a Monaco command and
 Ctrl/Cmd+Alt+G) starts the standalone GitHub Copilot Language Server on demand.
 It is separate from code-server's extension-host providers. Code TE2 does not
 install the server. If signed out, the editor offers a device-code modal;
 the language server owns the credentials. Regular suggestions remain on until
 authorization is confirmed. Cancel closes the pending session. Turning off
 suggestions does not sign out; the separate Sign Out action can affect other
-windows sharing the backend account. An opt-in ends when the editor reconnects.
+windows sharing the backend account. Remember suggestion mode defaults to on
+per client, separately for each editor. Restore checks authorization silently.
+
+Monaco shows the inline toolbar on hover on desktop and automatically with
+ghost text on mobile. When there is no ordinary completion, WBA can request
+`textDocument/copilotInlineEdit`. Only edits targeting the current URI and
+version reach Monaco's gutter and Tab-to-jump controls.
 
 Install `@github/copilot-language-server` in the backend's Node environment.
 WBA looks next to the Node installation for the npm global package, or accepts

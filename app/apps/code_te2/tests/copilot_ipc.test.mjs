@@ -87,6 +87,17 @@ test('WBA only opens documents after opt-in and authorization; converts ghost te
     }]);
     const changed = await call('copilot.complete', { ...input, requestId: '2', text: 'unsaved edit' });
     assert.equal(copilotInlineItems(changed.result, 1, 1)[0]?.insertText, 'unsaved edit');
+    const next = { ...input, requestId:'3', edits:true, text:'next\nold' };
+    for (const completions of [true, false]) {
+      const response = await call('copilot.complete', { ...next, completions });
+      assert.deepEqual(copilotInlineItems(response.result, 1, 1, next.text), [{
+        insertText:'new', isInlineEdit:true, showInlineEditMenu:true,
+        range:{startLineNumber:2,startColumn:1,endLineNumber:2,endColumn:4},
+      }]);
+      assert.deepEqual(copilotInlineItems(response.result, 1, 1, 'short'), []);
+    }
+    const ordinary = await call('copilot.complete', {...input, edits:true});
+    assert.equal(ordinary.result.items[0].insertText, input.text);
     await call('copilot.disable');
     assert.deepEqual(await call('copilot.complete', input), { status: 'unavailable' });
   } finally {

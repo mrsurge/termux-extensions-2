@@ -57,7 +57,7 @@ class RunProfile:
     dev_runtime: bool = False
     port: int | None = None
     additional_ports: tuple[RunProfileAdditionalPort, ...] = ()
-    after_run: AfterRun = "closeOnSuccess"
+    after_run: AfterRun = "keepOutput"
     custom_shell: str | None = None
 
 
@@ -422,10 +422,10 @@ def _profile_from_json(data: JsonObject, *, index: int) -> RunProfile:
         args = _string_tuple(data.get("args"))
         env = _env_map(data.get("env"), profile_id=profile_id)
 
-    after_run: AfterRun = "closeOnSuccess"
+    after_run: AfterRun = "keepOutput"
     custom_shell: str | None = None
     if runner == "terminalTask":
-        policy = data.get("afterRun", "closeOnSuccess")
+        policy = data.get("afterRun", "keepOutput")
         if policy not in ("closeOnSuccess", "keepOutput", "alwaysClose"):
             raise ValueError(f"Invalid afterRun for {profile_id}")
         after_run = policy

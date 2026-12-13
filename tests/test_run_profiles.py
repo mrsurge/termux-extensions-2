@@ -57,7 +57,7 @@ class RunProfileContractTests(unittest.TestCase):
                                   "include":["*.c"], "exec":"cc", "args":["%f"]}
         cfg: dict[str, object] = {"version":1,"profiles":[raw]}
         profile = runner_profiles._profiles_from_config(cfg)[0]
-        self.assertEqual(profile.after_run, "closeOnSuccess")
+        self.assertEqual(profile.after_run, "keepOutput")
         self.assertIsNone(profile.custom_shell)
         raw.update(useCustomShell=True, customShell="bash -i", afterRun="keepOutput")
         profile = runner_profiles._profiles_from_config(cfg)[0]
@@ -1900,7 +1900,7 @@ class RunProfileRefinementContractTests(unittest.IsolatedAsyncioTestCase):
                 {"field":"runner", "in":["custom","node","python"],
                  "or":{"field":"runner","equals":"terminalTask","and":{"field":"sidebarUrl","nonempty":True}}},
             )
-        self.assertEqual(by_key["afterRun"]["defaultValue"], "closeOnSuccess")
+        self.assertEqual(by_key["afterRun"]["defaultValue"], "keepOutput")
         self.assertEqual(by_key["customShell"]["visibleWhen"], {
             "field":"runner","equals":"terminalTask","and":{"field":"useCustomShell","equals":True}})
 

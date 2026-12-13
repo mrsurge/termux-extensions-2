@@ -3,13 +3,14 @@ import { execFile } from 'node:child_process';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { CopilotIpc, checkCopilotStatus, initializeCopilot } from './copilot-ipc.ts';
+import { isUnknownArray } from '../protocol/value-types.ts';
 
 class CopilotSession {
   readonly workspace: string;
   readonly peer: CopilotIpc;
   readonly initialized: Promise<void>;
   request: { id: string; abort: AbortController } | undefined;
-  document: { uri: string; language: string; version: number } | undefined;
+  document: { uri: string; language: string; version: number; text: string } | undefined;
   authLost = false;
   flow: { deadline: number; confirming: boolean } | undefined;
   idle: ReturnType<typeof setTimeout> | undefined;
@@ -170,20 +171,38 @@ export async function handleCopilotSuggestion(
       if (abort.signal.aborted) return { items: [] };
       const uri = pathToFileURL(file).href;
       const previous = session.document;
-      const version = (previous?.version ?? 0) + 1;
+      const unchanged = previous?.uri === uri && previous.language === language && previous.text === text;
+      const version = unchanged ? previous.version : (previous?.version ?? 0) + 1;
       if (previous?.uri !== uri || previous.language !== language) {
         if (previous) session.peer.notify('textDocument/didClose', { textDocument: { uri: previous.uri } });
         session.peer.notify('textDocument/didOpen', { textDocument: { uri, languageId: language, version, text } });
         session.peer.notify('textDocument/didFocus', { textDocument: { uri } });
-      } else {
+      } else if (!unchanged) {
         session.peer.notify('textDocument/didChange', { textDocument: { uri, version }, contentChanges: [{ text }] });
       }
-      session.document = { uri, language, version };
-      const result = await session.peer.request('textDocument/inlineCompletion', {
-        textDocument: { uri, version }, position: { line, character },
+      session.document = { uri, language, version, text };
+      const position = { textDocument: { uri, version }, position: { line, character } };
+      const result = params.completions === false ? null : await session.peer.request('textDocument/inlineCompletion', {
+        ...position,
         context: { triggerKind: params.explicit === true ? 1 : 2 },
         formattingOptions: { tabSize: 4, insertSpaces: true },
       }, abort.signal, 4000);
+      if (params.edits !== true || abort.signal.aborted ||
+          (result && typeof result === 'object' && 'items' in result && isUnknownArray(result.items) && result.items.length)) {
+        return { result };
+      }
+      const next = await session.peer.request('textDocument/copilotInlineEdit', position, abort.signal, 4000);
+      if (next && typeof next === 'object' && 'edits' in next && isUnknownArray(next.edits)) {
+        for (const edit of next.edits) {
+          if (!edit || typeof edit !== 'object' || !('textDocument' in edit) ||
+              !('text' in edit) || typeof edit.text !== 'string' || !('range' in edit)) continue;
+          const target = edit.textDocument;
+          if (target && typeof target === 'object' && 'uri' in target && target.uri === uri &&
+              'version' in target && target.version === version) {
+            return { result: { edit: { text: edit.text, range: edit.range } } };
+          }
+        }
+      }
       return { result };
     } catch (error) {
       if (!session.peer.connected || session.authLost) return { status: 'unavailable' };

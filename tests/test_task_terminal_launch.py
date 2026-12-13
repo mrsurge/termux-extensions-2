@@ -105,3 +105,61 @@ def test_fast_exit_before_drawer_membership_has_readonly_history(tmp_path: Path,
         assert "final diagnostic" in str(reply["result"])
     finally:
         facts.remove_terminal_shell_fact(record.id)
+
+
+def test_silent_task_exits_during_registration(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from types import SimpleNamespace
+    from unittest.mock import AsyncMock
+    from app.apps.code_te2 import project_sidecar, runner_profile_shell_manager as manager
+    from app.apps.code_te2 import terminal_backend as drawer, terminal_shell_facts as facts
+
+    monkeypatch.setattr(project_sidecar, "_sidecar_root", lambda: tmp_path)
+    project_sidecar.ProjectSidecar.load_or_create(str(tmp_path)).remember_terminal_task("silent", "build", "keepOutput")
+    ended = SimpleNamespace(status="exited", label=manager.task_terminal_label_prefix(tmp_path)+"build",
+                            pid=None, exit_code=0, stdout_log=None)
+    monkeypatch.setattr(drawer, "_get_terminal_manager", AsyncMock(return_value=SimpleNamespace(
+        get_shell=AsyncMock(return_value=ended))))
+    monkeypatch.setattr(drawer, "get_history_store", lambda: SimpleNamespace(get_active_project=lambda: str(tmp_path)))
+    monkeypatch.setattr(drawer, "_bind_terminal_sid", AsyncMock())
+    emit = AsyncMock()
+    monkeypatch.setattr(drawer, "_emit_terminal_to_sid", emit)
+    try:
+        asyncio.run(drawer.TerminalSocketIONamespace("/terminal").on_terminal_register("test", {"shellId":"silent"}))
+        emit.assert_any_await("terminal:task_finished", {"shell_id":"silent","exit_code":0,"retain":True}, "test")
+    finally:
+        facts.remove_terminal_shell_fact("silent")
+
+
+def test_silent_success_reused_across_profiles(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from unittest.mock import AsyncMock
+    from app.apps.code_te2 import project_sidecar, runner_profiles, runner_profile_shell_manager as manager
+    from app.apps.code_te2 import terminal_backend as drawer, terminal_shell_facts as facts
+    from app.apps.code_te2.native_shells import ShellRecord
+
+    monkeypatch.setattr(project_sidecar, "_sidecar_root", lambda: tmp_path)
+    monkeypatch.setattr(drawer, "_active_terminal_project", lambda: str(tmp_path))
+    prefix = manager.task_terminal_label_prefix(tmp_path)
+    log = tmp_path / "empty.log"
+    log.touch()
+    removed, emitted = AsyncMock(return_value=True), AsyncMock()
+    monkeypatch.setattr(drawer, "_destroy_editor_shell", removed)
+    monkeypatch.setattr(drawer, "_emit_terminal_to_shell", emitted)
+    try:
+        for name in ("build", "run"):
+            profile = runner_profiles._profiles_from_config({"profiles":[{
+                "profileId":name, "runner":"terminalTask", "exec":"true", "include":["*"],
+            }]})[0]
+            match = runner_profiles.RunProfileMatch(profile, tmp_path, tmp_path / "x", "x")
+            record = ShellRecord(name, prefix + name, 123, "running", {}, [], str(log), backend="pty")
+            monkeypatch.setattr(manager, "ensure_task_terminal", AsyncMock(return_value=(record, False)))
+            facts.record_terminal_shell_fact({"id":name, "label":record.label, "status":"exited",
+                                              "exit_code":0, "stdout_log":str(log)})
+            asyncio.run(drawer.launch_task_terminal_tab(match, custom_shell=None, after_run=profile.after_run))
+            snapshot = asyncio.run(drawer._build_terminal_shell_list(str(tmp_path)))
+            assert [s["id"] for s in snapshot["shells"]] == [name]
+            assert snapshot["shells"][0]["status"] == "exited"
+        removed.assert_awaited_once_with("build")
+        emitted.assert_awaited_once_with("terminal:task_replaced", {"shell_id":"build","next_shell_id":"run"}, "build")
+    finally:
+        for name in ("build", "run"):
+            facts.remove_terminal_shell_fact(name)

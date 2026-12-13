@@ -407,10 +407,16 @@ interface MonacoLike {
   languages: MonacoLanguagesLike;
 }
 
+export interface CopilotRequestOptions {
+  explicit: boolean;
+  completions: boolean;
+  edits: boolean;
+}
+
 interface CreateEditorLanguageBridgeProvidersDeps {
   copilotActive?(): boolean;
   provideCopilot?(model: MonacoModelLike, line: number, column: number,
-    explicit: boolean, token: MonacoCancellationTokenLike): Promise<unknown>;
+    request: CopilotRequestOptions, token: MonacoCancellationTokenLike): Promise<unknown>;
   getMonaco(): MonacoLike | null;
   getLanguageWorkersEnabled(): boolean;
   getDisableSemanticTokens(): boolean;
@@ -2281,7 +2287,11 @@ export function createEditorLanguageBridgeProviders(
           provideInlineCompletions(model, position, context, token) {
             if (!deps.copilotActive?.() || !position.lineNumber || !position.column) return undefined;
             // Monaco: Automatic = 0, Explicit = 1. WBA translates to LSP values.
-            return deps.provideCopilot?.(model, position.lineNumber, position.column, context.triggerKind === 1, token);
+            return deps.provideCopilot?.(model, position.lineNumber, position.column, {
+              explicit: context.triggerKind === 1,
+              completions: context.includeInlineCompletions !== false,
+              edits: context.includeInlineEdits === true,
+            }, token);
           },
           disposeInlineCompletions() {},
         }));

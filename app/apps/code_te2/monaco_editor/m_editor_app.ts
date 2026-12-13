@@ -1,6 +1,7 @@
 import { observeFontLigatures } from './font_ligatures.ts';
 import { isUnknownArray, recordValue } from '../src/rpc/value-types.ts';
 import { copilotInlineItems } from './copilot-inline-items.ts';
+import { isMobileUserAgent } from '../src/mobile-input/mobile-user-agent.ts';
 import { showCopilotAuthModal } from './copilot-auth-modal.ts';
 import { localWordWrap } from '../src/local-word-wrap.ts';
 import { suggestionIndicator, suggestionPreferences } from '../src/suggestion-mode.ts';
@@ -108,7 +109,7 @@ import {
   ensurePlainEditorWithPrefs as ensurePlainEditorWithPrefsRuntime,
 } from "./editor_editor_lifecycle.ts";
 import { applyGitBaselines as applyGitBaselinesRuntime } from "./editor_git_baseline_runtime.ts";
-import { createEditorLanguageBridgeProviders, type MonacoModelLike, type MonacoCancellationTokenLike } from "./editor_language_bridge_providers.ts";
+import { createEditorLanguageBridgeProviders, type CopilotRequestOptions, type MonacoModelLike, type MonacoCancellationTokenLike } from "./editor_language_bridge_providers.ts";
 import { registerEditorSaveMirrorSocketHandlers } from "./editor_save_mirror_socket_handlers.ts";
 import { getBooleanPref } from "./editor_pref_read_utils.ts";
 import { registerEditorRuntimeSocketHandlers } from "./editor_socket_runtime_handlers.ts";
@@ -530,6 +531,11 @@ export function startWorkingEditorRuntime(options: WorkingEditorBootOptions): Wo
     });
   }
 
+  function inlineOptions(active: boolean) {
+    return { enabled: active, showToolbar: active && isMobileUserAgent(window.navigator) ? 'always' : 'onHover',
+      edits: { enabled: active } } as const;
+  }
+
   function applySuggestionMode(active: boolean): void {
     copilotActive = active;
     if (active) suggestionPrefs.save(true);
@@ -538,7 +544,7 @@ export function startWorkingEditorRuntime(options: WorkingEditorBootOptions): Wo
     (diffEditor?.getModifiedEditor?.() ?? editor)?.updateOptions?.({
       quickSuggestions: active ? false : normal.quickSuggestions,
       suggestOnTriggerCharacters: active ? false : normal.suggestOnTriggerCharacters,
-      inlineSuggest: { enabled: active },
+      inlineSuggest: inlineOptions(active),
     });
   }
 
@@ -1432,7 +1438,7 @@ export function startWorkingEditorRuntime(options: WorkingEditorBootOptions): Wo
   var languageBridgeProviders = createEditorLanguageBridgeProviders({
     copilotActive: () => copilotActive,
     async provideCopilot(candidate: MonacoModelLike, line: number, column: number,
-      explicit: boolean, token: MonacoCancellationTokenLike) {
+      request: CopilotRequestOptions, token: MonacoCancellationTokenLike) {
       const file = currentPath;
       if (!copilotActive || !file || candidate !== model || token.isCancellationRequested) return;
       const text = candidate.getValue?.(), language = candidate.getLanguageId?.();
@@ -1444,8 +1450,8 @@ export function startWorkingEditorRuntime(options: WorkingEditorBootOptions): Wo
       });
       try {
         const reply = recordValue(await editorWbaRpcCall('copilot.complete', {
-          requestId, path: file, language, text, line: line - 1, character: column - 1, explicit,
-        }, { timeoutMs: 11000 }));
+          requestId, path: file, language, text, line: line - 1, character: column - 1, ...request,
+        }, { timeoutMs: 15000 }));
         if (revision !== copilotToggleRevision) return;
         if (reply.status === 'signed-out') { disableCopilot(); promptCopilot(false); return; }
         if (reply.status === 'unavailable') { disableCopilot(); return; }
@@ -1456,9 +1462,7 @@ export function startWorkingEditorRuntime(options: WorkingEditorBootOptions): Wo
           console.warn('[copilot] completion', reply.status, typeof reply.code === 'number' ? reply.code : '');
           return;
         }
-        const items = copilotInlineItems(reply.result, line, column);
-        const raw = recordValue(reply.result).items;
-        console.debug('[copilot] completion counts', { received: isUnknownArray(raw) ? raw.length : null, accepted: items.length });
+        const items = copilotInlineItems(reply.result, line, column, text);
         return { items };
       } catch {
         if (!token.isCancellationRequested && revision === copilotToggleRevision) disableCopilot();
@@ -1941,7 +1945,7 @@ export function startWorkingEditorRuntime(options: WorkingEditorBootOptions): Wo
         : {},
     );
     return { ...result, ...(copilotActive ? {
-      quickSuggestions: false, suggestOnTriggerCharacters: false, inlineSuggest: { enabled: true },
+      quickSuggestions: false, suggestOnTriggerCharacters: false, inlineSuggest: inlineOptions(true),
     } : {}), wordWrap: wrap.value(currentPath, state ? result.wordWrap === 'on' : undefined) ? 'on' : 'off' };
   }
 
