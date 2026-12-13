@@ -2451,8 +2451,9 @@ or reapply a stale baseline.
 
 **Editor → Copilot Suggestions** (also a Monaco command and
 Ctrl/Cmd+Alt+G) starts the standalone GitHub Copilot Language Server on demand.
-It is separate from code-server's extension-host providers. Code TE2 does not
-install the server. If signed out, the editor offers a device-code modal;
+It is separate from code-server's extension-host providers. If the private
+runtime is missing, a manual toggle offers **Install** or **Cancel**. Silent
+restore never installs or prompts. If signed out, the editor offers a device-code modal;
 the language server owns the credentials. Regular suggestions remain on until
 authorization is confirmed. Cancel closes the pending session. Turning off
 suggestions does not sign out; the separate Sign Out action can affect other
@@ -2469,10 +2470,15 @@ and the diagnostic snapshot is current. Messages, ranges, sources and codes
 can therefore reach Copilot. Mobile Tab sends the same keystroke as desktop:
 Monaco decides whether to jump, accept, or perform normal Tab handling.
 
-Install `@github/copilot-language-server` in the backend's Node environment.
-WBA looks next to the Node installation for the npm global package, or accepts
-an absolute `TE2_COPILOT_SERVER` path to `dist/language-server.js` and an
-optional absolute `TE2_COPILOT_NODE` Node executable path in its environment.
+The editor backend installs `@github/copilot-language-server` 1.580.1 under
+`$TE2_DATA_HOME/copilot/1.580.1` (normally `~/.local/share/te2/copilot/1.580.1`).
+It uses the shared Node/npm resolver and packaged lockfiles, disables npm
+lifecycle scripts and verifies the staged server before publishing it. Termux
+ARM64 also needs system `rg` (install `ripgrep`); provisioning supplies and
+loads the Parcel 2.6.0 Android watcher, and WBA passes the ripgrep override
+only to the Copilot process. No global npm installation is used or modified.
+For development WBA accepts an explicit absolute `TE2_COPILOT_SERVER` path
+to `dist/language-server.js` and an optional absolute `TE2_COPILOT_NODE` path.
 After authorization, inline requests can send the current unsaved document
 snapshot to GitHub Copilot. Other documents are not mirrored to that process.
 

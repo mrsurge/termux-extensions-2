@@ -13,6 +13,7 @@ from app.libs.runtime_startup_trace import StartupTrace
 from .wba_pipe_codec import new_stream, encode_message, OutputSource
 
 from .code_te2_paths import code_te2_paths
+from .copilot_provision import copilot_root
 from .node_compile_cache import node_compile_cache
 from .intelligence_bootstrap_gate import application_is_ready, wait_for_application
 from .workbench_runtime_discovery import workbench_runtime_discovery
@@ -254,6 +255,8 @@ def _matches_expected_target(record: ShellRecord, code_server_socket_path: Optio
     env = _json_object(record.env_overrides)
     # Never adopt an older JSON-speaking adapter into the binary reader.
     if env.get("TE2_ADAPTER_PIPE_CODEC") != "messagepack-v1":
+        return False
+    if env.get("TE2_COPILOT_RUNTIME") != str(copilot_root()):
         return False
     if str(env.get("TE2_ADAPTER_PORT") or "").strip() != _expected_port():
         return False
@@ -792,6 +795,7 @@ async def _ensure_workbench_adapter_shell(
                 "WORKBENCH_ADAPTER_PORT": str(WORKBENCH_ADAPTER_FIXED_PORT),
                 "WORKBENCH_ADAPTER_ENTRY": str(adapter_entry),
                 "WORKBENCH_ADAPTER_NODE": str(node_binary),
+                "COPILOT_RUNTIME": str(copilot_root()),
                 "NODE_COMPILE_CACHE": compile_cache_path,
                 "TE2_RUNTIME_DEBUG": os.environ.get("TE2_RUNTIME_DEBUG", "0"),
                 "CODE_SERVER_HTTP": str(code_server_http),

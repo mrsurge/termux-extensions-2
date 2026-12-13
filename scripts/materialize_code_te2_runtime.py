@@ -29,6 +29,7 @@ from app.release_runtime.package_policy import development_asset
 
 RESOURCE_PATHS = (
     "app/apps/code_te2/shellspec",
+    "app/apps/code_te2/copilot_runtime",
     "app/apps/code_te2/runner_profile",
     "app/apps/code_te2/page_preview",
     "app/apps/code_te2/workbench_protocol_proxy",

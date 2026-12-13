@@ -1,0 +1,7 @@
+{
+  "name": "te2-copilot-watcher",
+  "private": true,
+  "dependencies": {
+    "@parcel/watcher-android-arm64": "2.6.0"
+  }
+}

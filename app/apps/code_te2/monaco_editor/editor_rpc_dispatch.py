@@ -27,6 +27,7 @@ from .editor_rpc_contract import (
     EDITOR_RPC_METHOD_ISSUES_DUMP_RESPONSE,
     EDITOR_RPC_METHOD_JUMP_TO_LINE,
     EDITOR_RPC_METHOD_MENTION_REQUEST,
+    EDITOR_RPC_METHOD_COPILOT_INSTALL,
     EDITOR_RPC_METHOD_MIRROR_PUBLISH,
     EDITOR_RPC_METHOD_MODEL_READY,
     EDITOR_RPC_METHOD_NOTIFY_PUBLISH,
@@ -115,6 +116,10 @@ async def dispatch_editor_rpc_request(
     handle_issues_dump_response: HandleEditorPayloadFn,
     handle_breadcrumb_navigate: HandleEditorPayloadFn,
 ) -> object:
+    if method == EDITOR_RPC_METHOD_COPILOT_INSTALL:
+        from ..copilot_provision import install_copilot
+        return await asyncio.to_thread(install_copilot)
+
     if method == "editor.themes.list":
         return await get_theme_catalog()
 

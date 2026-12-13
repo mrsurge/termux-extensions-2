@@ -1,0 +1,7 @@
+{
+  "name": "te2-copilot-runtime",
+  "private": true,
+  "dependencies": {
+    "@github/copilot-language-server": "1.580.1"
+  }
+}

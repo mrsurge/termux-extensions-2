@@ -23,10 +23,12 @@ export class CopilotIpc {
   private nextId = 0;
   private closed = false;
 
-  constructor(entrypoint: string, nodeExecutable: string, onNotification: (method: string, params: unknown) => void) {
+  constructor(entrypoint: string, nodeExecutable: string, onNotification: (method: string, params: unknown) => void,
+    ripgrep?: string) {
     this.onNotification = onNotification;
     this.child = fork(entrypoint, ['--node-ipc'], {
       execPath: nodeExecutable,
+      ...(ripgrep ? { env: { ...process.env, GITHUB_COPILOT_RIPGREP_PATH_OVERRIDE: ripgrep } } : {}),
       execArgv: [],
       stdio: ['ignore', 'ignore', 'ignore', 'ipc'],
     });

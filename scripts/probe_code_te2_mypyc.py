@@ -56,6 +56,7 @@ def link_resources(library: Path) -> None:
     """Keep the developer overlay's __file__-relative assets source-owned."""
     for relative in (
         "app/apps/code_te2/shellspec",
+        "app/apps/code_te2/copilot_runtime",
         "app/apps/code_te2/runner_profile",
         "app/apps/code_te2/page_preview",
         "app/apps/code_te2/workbench_protocol_proxy",

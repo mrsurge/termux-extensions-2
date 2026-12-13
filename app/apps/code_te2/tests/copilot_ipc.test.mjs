@@ -9,6 +9,19 @@ import { DiagnosticsSnapshotStore } from '../workbench_protocol_proxy/node_workb
 import { copilotInlineItems } from '../monaco_editor/copilot-inline-items.ts';
 
 const fixture = fileURLToPath(new URL('./fixtures/copilot-ipc-fixture.cjs', import.meta.url));
+test('missing private install does not fall through to global npm', async () => {
+  const oldRoot = process.env.TE2_COPILOT_RUNTIME, oldServer = process.env.TE2_COPILOT_SERVER;
+  delete process.env.TE2_COPILOT_SERVER;
+  process.env.TE2_COPILOT_RUNTIME = fixture + '/missing';
+  try {
+    assert.deepEqual(await handleCopilotSuggestion('missing', '/workspace', 'copilot.status', {}), {status:'missing'});
+  } finally {
+    if (oldRoot === undefined) delete process.env.TE2_COPILOT_RUNTIME;
+    else process.env.TE2_COPILOT_RUNTIME = oldRoot;
+    if (oldServer === undefined) delete process.env.TE2_COPILOT_SERVER;
+    else process.env.TE2_COPILOT_SERVER = oldServer;
+  }
+});
 const marker = { message: 'Unknown name', severity: 8, source: 'test', code: { value: 'E1', target: 'private' },
   startLineNumber: 2, startColumn: 1, endLineNumber: 2, endColumn: 4 };
 

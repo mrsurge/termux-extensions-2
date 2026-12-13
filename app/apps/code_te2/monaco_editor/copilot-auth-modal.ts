@@ -3,8 +3,11 @@ import { generateUuid } from '../main_page/frontend/uuid.ts';
 
 type AuthCall = (method: string, params: Record<string, unknown>, opts: { timeoutMs: number }) => Promise<unknown>;
 
-export function showCopilotAuthModal(doc: Document, signOut: boolean, call: AuthCall,
-  complete: (result: 'authorized' | 'signed-out' | 'cancelled') => void): () => void {
+type Result = 'installed' | 'authorized' | 'signed-out' | 'cancelled';
+
+export function showCopilotAuthModal(doc: Document, mode: 'install' | 'sign-in' | 'sign-out', call: AuthCall,
+  complete: (result: Result) => void, install?: () => Promise<unknown>): () => void {
+  const signOut = mode === 'sign-out';
   const modal = doc.createElement('div');
   modal.className = 'fe-modal show';
   modal.dataset.teDialogSurface = 'code-te2.copilot-' + generateUuid();
@@ -30,14 +33,16 @@ export function showCopilotAuthModal(doc: Document, signOut: boolean, call: Auth
   const copy = modal.querySelector<HTMLButtonElement>('[data-copy]')!;
   const confirm = modal.querySelector<HTMLButtonElement>('[data-confirm]')!;
   const cancel = modal.querySelector<HTMLButtonElement>('[data-te-dialog-close]')!;
-  status.textContent = signOut
+  status.textContent = mode === 'install'
+    ? 'The Copilot Language Server is missing from TE2’s private runtime. Install it with npm on this server? Your global packages will not change.'
+    : signOut
     ? 'Sign out of GitHub Copilot on this server? This may affect other windows using the same account.'
     : 'Sign in to enable Copilot suggestions. Regular suggestions stay on while you sign in.';
-  confirm.textContent = signOut ? 'Sign out' : 'Sign in';
+  confirm.textContent = mode === 'install' ? 'Install' : signOut ? 'Sign out' : 'Sign in';
   let closed = false;
   let expiry: ReturnType<typeof setTimeout> | undefined;
   let failed = false;
-  function finish(result: 'authorized' | 'signed-out' | 'cancelled'): void {
+  function finish(result: Result): void {
     if (closed) return;
     closed = true;
     clearTimeout(expiry);
@@ -73,6 +78,23 @@ export function showCopilotAuthModal(doc: Document, signOut: boolean, call: Auth
     if (closed || confirm.disabled) return;
     confirm.disabled = true;
     confirm.hidden = true;
+    if (mode === 'install') {
+      cancel.textContent = 'Close';
+      status.textContent = 'Installing and verifying Copilot… Closing this dialog won’t stop installation.';
+      try {
+        const reply = recordValue(await install?.());
+        if (closed) return;
+        if (reply.status === 'installed') { finish('installed'); return; }
+        status.textContent = typeof reply.message === 'string' ? reply.message : 'Copilot installation failed.';
+      } catch {
+        if (closed) return;
+        status.textContent = 'Could not confirm installation. Check the server connection and try again.';
+      }
+      confirm.textContent = 'Retry';
+      confirm.disabled = false;
+      confirm.hidden = false;
+      return;
+    }
     status.textContent = signOut ? 'Signing out…' : 'Requesting a device code…';
     try {
       const reply = recordValue(await call(signOut ? 'copilot.signOut' : 'copilot.signIn', {}, { timeoutMs: 26000 }));

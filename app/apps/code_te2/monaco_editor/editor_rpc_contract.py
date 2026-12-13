@@ -24,6 +24,7 @@ JsonRpcId = str | int
 OpaqueValue: TypeAlias = object
 
 EDITOR_RPC_METHOD_PREFERENCE_UPDATE: Final = "editor.preference.update"
+EDITOR_RPC_METHOD_COPILOT_INSTALL: Final = "editor.copilot.install"
 EDITOR_RPC_METHOD_THEMES_LIST: Final = "editor.themes.list"
 EDITOR_RPC_METHOD_THEME_SELECTED: Final = "editor.theme.selected"
 EDITOR_RPC_METHOD_TEXTMATE_CATALOG_GET: Final = "editor.textmate.catalog.get"
@@ -67,6 +68,7 @@ EditorRpcMethod = Literal[
     "editor.textmate.chunk.get",
     "editor.preferences.get",
     "editor.preference.update",
+    "editor.copilot.install",
     "editor.open",
     "editor.jumpToLine",
     "editor.gitBaselines.get",

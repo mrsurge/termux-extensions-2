@@ -53,6 +53,7 @@ export const EDITOR_RPC_METHODS = {
   agentEditsDocumentStateGet: "editor.agentEdits.documentState.get",
   agentEditsDecide: "editor.agentEdits.decide",
   preferenceUpdate: "editor.preference.update",
+  copilotInstall: "editor.copilot.install",
   preferencesGet: "editor.preferences.get",
   hostSave: "editor.host.save",
   focus: "editor.focus",

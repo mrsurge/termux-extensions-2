@@ -1,4 +1,5 @@
 import { existsSync } from 'node:fs';
+import { readFile } from 'node:fs/promises';
 import { execFile } from 'node:child_process';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -56,7 +57,7 @@ class CopilotSession {
   flow: { deadline: number; confirming: boolean } | undefined;
   idle: ReturnType<typeof setTimeout> | undefined;
 
-  constructor(workspace: string, entrypoint: string, node: string) {
+  constructor(workspace: string, entrypoint: string, node: string, ripgrep?: string) {
     this.workspace = workspace;
     this.peer = new CopilotIpc(entrypoint, node, (method, params) => {
       if (method === 'didChangeStatus' && params && typeof params === 'object' &&
@@ -64,7 +65,7 @@ class CopilotSession {
         this.authLost = true;
         this.request?.abort.abort();
       }
-    });
+    }, ripgrep);
     this.initialized = initializeCopilot(this.peer, '0.2.357', pathToFileURL(workspace).href);
   }
 
@@ -84,6 +85,30 @@ export function dropCopilotSession(key: string): void {
   sessions.delete(key);
 }
 
+class MissingRuntime extends Error {}
+
+async function copilotRuntime(): Promise<{ node: string; entrypoint: string; ripgrep?: string }> {
+  const override = process.env.TE2_COPILOT_SERVER;
+  if (override) return { node: await resolveNode(), entrypoint: override };
+  const root = process.env.TE2_COPILOT_RUNTIME;
+  if (!root || !path.isAbsolute(root)) throw new Error('Copilot runtime not configured');
+  const dist = path.join(root, 'node_modules/@github/copilot-language-server/dist');
+  const entrypoint = path.join(dist, 'language-server.js');
+  let manifest: unknown;
+  try {
+    manifest = JSON.parse(await readFile(path.join(root, 'runtime-manifest.json'), 'utf8'));
+  } catch { throw new MissingRuntime(); }
+  if (!manifest || typeof manifest !== 'object' || !('version' in manifest) ||
+      manifest.version !== path.basename(root) || !('node' in manifest) || typeof manifest.node !== 'string' ||
+      !('android' in manifest) || typeof manifest.android !== 'boolean' || !existsSync(entrypoint)) throw new MissingRuntime();
+  const node = process.env.TE2_COPILOT_NODE || manifest.node;
+  if (!path.isAbsolute(node) || !existsSync(node)) throw new MissingRuntime();
+  if (!manifest.android) return { node, entrypoint };
+  if (!('rg' in manifest) || typeof manifest.rg !== 'string' || !path.isAbsolute(manifest.rg) ||
+      !existsSync(manifest.rg) || !existsSync(path.join(dist, 'compiled/android/arm64/watcher.node'))) throw new MissingRuntime();
+  return { node, entrypoint, ripgrep: manifest.rg };
+}
+
 async function acquireSession(key: string, workspace: string): Promise<CopilotSession> {
   const live = sessions.get(key);
   if (live?.peer.connected && live.workspace === workspace) return live;
@@ -94,14 +119,12 @@ async function acquireSession(key: string, workspace: string): Promise<CopilotSe
     if (!existing.peer.connected) dropCopilotSession(id);
   }
   if (sessions.size + starting.size >= 8) throw new Error('Copilot session limit');
-  const opening = resolveNode().then(node => {
+  const opening = copilotRuntime().then(({ node, entrypoint, ripgrep }) => {
     if (starting.get(key) !== opening) throw new Error('Cancelled');
-    const entrypoint = process.env.TE2_COPILOT_SERVER ||
-      path.resolve(path.dirname(node), '../lib/node_modules/@github/copilot-language-server/dist/language-server.js');
     if (!path.isAbsolute(entrypoint) || !path.isAbsolute(node) || !existsSync(entrypoint)) {
       throw new Error('Copilot unavailable');
     }
-    const session = new CopilotSession(workspace, entrypoint, node);
+    const session = new CopilotSession(workspace, entrypoint, node, ripgrep);
     sessions.set(key, session);
     armIdle(key, session);
     return session;
@@ -257,9 +280,9 @@ export async function handleCopilotSuggestion(
     } finally {
       if (session.request?.abort === abort) session.request = undefined;
     }
-  } catch {
+  } catch (error) {
     session?.close();
     if (sessions.get(key) === session) sessions.delete(key);
-    return { status: 'unavailable' };
+    return { status: error instanceof MissingRuntime ? 'missing' : 'unavailable' };
   }
 }

@@ -516,19 +516,20 @@ export function startWorkingEditorRuntime(options: WorkingEditorBootOptions): Wo
   }
   lifetime.addCleanup(cancelCopilotFlow);
 
-  function promptCopilot(signOut: boolean): void {
+  function promptCopilot(mode: 'sign-in' | 'sign-out' | 'install'): void {
     if (closeCopilotModal) return;
     checkingCopilot = false;
     const revision = ++copilotToggleRevision;
-    closeCopilotModal = showCopilotAuthModal(options.mount.root.ownerDocument, signOut, editorWbaRpcCall, result => {
+    closeCopilotModal = showCopilotAuthModal(options.mount.root.ownerDocument, mode, editorWbaRpcCall, result => {
       if (revision !== copilotToggleRevision || lifetime.isDisposed()) return;
       closeCopilotModal = undefined;
-      if (result === 'authorized') applySuggestionMode(true);
-      else if (!signOut || result === 'signed-out') {
+      if (result === 'installed') void enableCopilot(false);
+      else if (result === 'authorized') applySuggestionMode(true);
+      else if (mode !== 'sign-out' || result === 'signed-out') {
         suggestionPrefs.save(false);
         disableCopilot();
       }
-    });
+    }, () => editorRpcCall(EDITOR_RPC_METHODS.copilotInstall, {}, { timeoutMs: 480000 }));
   }
 
   function inlineOptions(active: boolean) {
@@ -582,7 +583,8 @@ export function startWorkingEditorRuntime(options: WorkingEditorBootOptions): Wo
     const authorized = authStatus === 'authorized';
     applySuggestionMode(authorized);
     if (silent) return;
-    if (authStatus === 'signed-out') { promptCopilot(false); return; }
+    if (authStatus === 'missing') { promptCopilot('install'); return; }
+    if (authStatus === 'signed-out') { promptCopilot('sign-in'); return; }
     if (!authorized) editorRpcNotify(EDITOR_RPC_METHODS.notifyPublish, {
       message: 'Copilot is unavailable. Keeping regular suggestions.',
     });
@@ -598,7 +600,7 @@ export function startWorkingEditorRuntime(options: WorkingEditorBootOptions): Wo
     control.addAction({ id: 'editor.toggleSuggestionMode', label: 'Toggle Copilot Suggestions',
       keybindings: keybinding, contextMenuGroupId: 'navigation', run: toggleCopilot });
     control.addAction({ id: 'editor.copilotSignOut', label: 'Sign Out of GitHub Copilot',
-      keybindings: [], contextMenuGroupId: 'navigation', run: async () => promptCopilot(true) });
+      keybindings: [], contextMenuGroupId: 'navigation', run: async () => promptCopilot('sign-out') });
   }
   const wrap = localWordWrap(rendererContext.identity.mainPageClientInstanceId ?? rendererContext.identity.clientInstanceId);
   function refreshWrap(touch = false): void {
@@ -1453,7 +1455,7 @@ export function startWorkingEditorRuntime(options: WorkingEditorBootOptions): Wo
           requestId, path: file, language, text, line: line - 1, character: column - 1, ...request,
         }, { timeoutMs: 15000 }));
         if (revision !== copilotToggleRevision) return;
-        if (reply.status === 'signed-out') { disableCopilot(); promptCopilot(false); return; }
+        if (reply.status === 'signed-out') { disableCopilot(); promptCopilot('sign-in'); return; }
         if (reply.status === 'unavailable') { disableCopilot(); return; }
         if (token.isCancellationRequested || candidate !== model || currentPath !== file ||
           candidate.getVersionId?.() !== version) return;
@@ -2892,7 +2894,7 @@ export function startWorkingEditorRuntime(options: WorkingEditorBootOptions): Wo
           runIssuesCommand: runIssuesCommand,
           runFindCommand: runFindCommand,
           runEditCommand(_target, command) {
-            if (command === 'editor.copilotSignOut') { promptCopilot(true); return true; }
+            if (command === 'editor.copilotSignOut') { promptCopilot('sign-out'); return true; }
             if (command === 'editor.toggleSuggestionMode') {
               void toggleCopilot();
               return true;
