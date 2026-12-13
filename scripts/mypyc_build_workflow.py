@@ -2,7 +2,8 @@
 from __future__ import annotations
 
 from contextlib import contextmanager
-from contextvars import ContextVar
+from concurrent.futures import Future, ThreadPoolExecutor, as_completed
+from contextvars import ContextVar, copy_context
 import errno
 import fcntl
 import hashlib
@@ -141,19 +142,74 @@ class CompileProgress:
                   f'{action} {Path(source).name} [{extension}]', file=self.stream, flush=True)
 
 
+class BatchCompile(Protocol):
+    def __call__(self, sources: list[str], *args: object, **kwargs: object) -> list[str]: ...
+
+
 @runtime_checkable
 class ProgressCompiler(Protocol):
-    def _compile(self, obj: str, src: str, ext: str, cc_args: list[str],
-                 extra_postargs: list[str], pp_opts: list[str]) -> None: ...
+    _compile: Callable[[str, str, str, list[str], list[str], list[str]], None]
 
 
-def progress_build_ext(stream: TextIO, *, cache_enabled: bool = False) -> type:
-    """Create setuptools' ordinary build command with observation-only hooks."""
+@runtime_checkable
+class BatchCompiler(ProgressCompiler, Protocol):
+    compile: BatchCompile
+
+
+@contextmanager
+def parallel_c_targets(compiler: ProgressCompiler, jobs: int) -> Generator[None]:
+    """Keep setuptools' batch setup and link order, parallelize only independent objects."""
+    if jobs == 1:
+        yield
+        return
+    if not isinstance(compiler, BatchCompiler):
+        raise RuntimeError('C compiler does not expose batch compilation')
+    batch = compiler.compile
+    target = compiler._compile
+
+    def compile_batch(sources: list[str], *args: object, **kwargs: object) -> list[str]:
+        if len(sources) < 2:
+            return batch(sources, *args, **kwargs)
+        pool = ThreadPoolExecutor(max_workers=jobs, thread_name_prefix='mypyc-cc')
+        pending: dict[str, Future[None]] = {}
+
+        def submit(obj: str, src: str, ext: str, cc_args: list[str],
+                   extra_postargs: list[str], pp_opts: list[str]) -> None:
+            if obj in pending:
+                raise RuntimeError(f'Duplicate compilation output: {obj}')
+            # Carry the extension name into each thread; ccache scopes its own stats there.
+            pending[obj] = pool.submit(copy_context().run, target, obj, src, ext,
+                                       cc_args, extra_postargs, pp_opts)
+
+        compiler._compile = submit
+        try:
+            objects = batch(sources, *args, **kwargs)
+            for future in as_completed(pending.values()):
+                future.result()
+            return objects
+        finally:
+            pool.shutdown(wait=True, cancel_futures=True)
+            compiler._compile = target
+
+    compiler.compile = compile_batch
+    try:
+        yield
+    finally:
+        compiler.compile = batch
+
+
+def progress_build_ext(stream: TextIO, *, cache_enabled: bool = False, jobs: int = 1) -> type:
+    """Build a single extension at a time with a bounded C compiler budget."""
+    if jobs < 1:
+        raise ValueError('C compiler jobs must be positive')
     from setuptools.command.build_ext import build_ext
     from setuptools import Extension
 
     class ProgressBuildExt(build_ext):
         def build_extensions(self) -> None:
+            if jobs > 1:
+                # Setuptools parallelizes extensions, not sources. Never nest pools.
+                self.parallel = None
             compiler = self.compiler
             if not isinstance(compiler, ProgressCompiler):
                 raise RuntimeError('C compiler does not expose per-target compilation')
@@ -183,7 +239,7 @@ def progress_build_ext(stream: TextIO, *, cache_enabled: bool = False) -> type:
 
             compiler._compile = compile_target
             try:
-                with observe_compiler_cache(compiler, invocation) as observation_available:
+                with observe_compiler_cache(compiler, invocation) as observation_available, parallel_c_targets(compiler, jobs):
                     super().build_extensions()
             finally:
                 compiler._compile = original
@@ -204,6 +260,36 @@ def progress_build_ext(stream: TextIO, *, cache_enabled: bool = False) -> type:
 def mypy_build_args(repo: Path, sources: list[str]) -> list[str]:
     """Use the repository policy independently of the invoking directory."""
     return ['--config-file', str(repo / 'pyproject.toml'), *sources]
+
+
+def compilation_groups(sources: list[str]) -> list[tuple[list[str], str | None]]:
+    """Stable names keep module additions local to their subsystem."""
+    groups: dict[str, list[str]] = {}
+    for source in sorted(sources):
+        path = Path(source).as_posix()
+        local = path.removeprefix('app/apps/code_te2/')
+        if local.startswith(('terminal_', 'task_terminal_', 'run_', 'runner_', 'page_preview_',
+                             'host/run_', 'host/runner_', 'host/terminal_', 'host/page_preview_',
+                             'worker_services/run_profile_', 'app/libs/terminal_runtime/')):
+            group = 'terminal'
+        elif local.startswith(('ui_ipc/', 'sidebar_', 'host/sidebar_', 'host/secondary_content')):
+            group = 'sidebar'
+        elif local.startswith(('code_server_', 'workbench_', 'intelligence_', 'extension_', 'wba_',
+                               'node_compile_', 'copilot_', 'theme_', 'diagnostics_', 'boot_snapshot_',
+                               'host/code_server_', 'host/extension_', 'host/diagnostics_')):
+            group = 'intelligence'
+        elif local.startswith(('explorer/', 'worker_services/git_', 'watchexec_', 'host/git_')):
+            group = 'explorer'
+        elif local.startswith(('monaco_editor/', 'code_inspector_', 'editor_renderer_')):
+            group = 'editor'
+        elif local.startswith(('app/libs/', 'native_', 'network_rpc_', 'socketio_', 'frontend_rpc_', 'app_intent_')):
+            group = 'transport'
+        elif local.startswith(('host/', 'main_page/')) or local == 'main.py':
+            group = 'host'
+        else:
+            group = 'core'
+        groups.setdefault(group, []).append(source)
+    return [(files, 'te2_' + name) for name, files in sorted(groups.items())]
 
 
 def source_digest(repo: Path, modules: dict[str, str]) -> str:
@@ -306,6 +392,8 @@ def snapshot_status(repo: Path, snapshot: Path) -> tuple[str, str]:
         if not isinstance(sources, list):
             return 'incompatible', 'Compiled source inventory missing'
         current = toolchain(repo, sources)
+        if recorded.get('layout') == 'eight':
+            current['layout'] = 'eight'
         if current != recorded:
             return 'incompatible', 'Build toolchain/configuration differs from snapshot'
         fingerprint = build_fingerprint(repo, current, str(data['source_digest']))

@@ -20,6 +20,7 @@ from framework.bootstrap.compiler_cache_preflight import ccache_health
 
 class BuildArguments(argparse.Namespace):
     jobs: int
+    groups: str
     cache_dir: Path
     no_activate: bool
     no_cache: bool
@@ -29,12 +30,14 @@ class BuildArguments(argparse.Namespace):
 
 def build_commands(
     *, repo: Path, python: str, cache_home: Path, compiler_cache: Path,
-    name: str, activate: bool,
+    name: str, activate: bool, groups: str = "single",
 ) -> tuple[Path, list[list[str]]]:
     snapshot = cache_home / "code_te2" / "build" / "mypyc-snapshots" / name
     helper = str(repo / "scripts" / "probe_code_te2_mypyc.py")
     commands = [[python, "-B", helper, "build", "--cache-dir", str(compiler_cache),
                  "--output", str(snapshot), "--fingerprinted"]]
+    if groups != "single":
+        commands[0].extend(["--groups", groups])
     if activate:
         commands[0].extend(['--activate-link', str(repo / '.codex-scratch/mypyc-active'), '--retain-activated'])
     return snapshot, commands
@@ -42,7 +45,10 @@ def build_commands(
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--jobs", type=int, default=int(os.environ.get("MAX_JOBS", "1")))
+    parser.add_argument("--groups", choices=("single", "eight"), default="single",
+                        help="Opt in to eight named compilation groups instead of one shared implementation")
+    parser.add_argument("--jobs", type=int, default=int(os.environ.get("MAX_JOBS", "1")),
+                        help="Maximum concurrent C compilations within an extension (default: MAX_JOBS or 1)")
     parser.add_argument("--cache-dir", type=Path,
         default=resolve_te2_paths().cache_home / "code_te2" / "build" / "mypyc-build-cache")
     parser.add_argument("--no-activate", action="store_true")
@@ -72,7 +78,7 @@ def main() -> None:
     snapshot, commands = build_commands(
         repo=REPO, python=sys.executable, cache_home=resolve_te2_paths().cache_home,
         compiler_cache=args.cache_dir.expanduser().resolve(), name=name,
-        activate=not args.no_activate,
+        activate=not args.no_activate, groups=args.groups,
     )
     env = dict(os.environ, MAX_JOBS=str(args.jobs), NO_CACHE="1" if args.no_cache else "0")
     print("Compiler cache: explicitly disabled" if args.no_cache else "Compiler cache: ccache available", flush=True)

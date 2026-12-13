@@ -32,7 +32,7 @@ from profile_code_te2_import import check_event
 from mypyc_build_workflow import (
     activate, build_lock, cache_key, compiler_cache, publish_snapshot,
     prune, source_digest, toolchain, build_fingerprint, reusable_snapshot, snapshot_status,
-    mypy_build_args, progress_build_ext, generated_cache_inputs, report_cache_inputs,
+    mypy_build_args, progress_build_ext, generated_cache_inputs, report_cache_inputs, compilation_groups,
 )
 from framework.bootstrap.compiler_cache_preflight import ccache_health
 from app.te2_paths import resolve_te2_paths
@@ -160,7 +160,7 @@ def inventory(output: Path) -> None:
         print(f"Inventoried {len(modules)} local startup/build-only modules: {output}")
 
 
-def build(output: Path, cache_root: Path, *, fingerprinted: bool = False) -> Path:
+def build(output: Path, cache_root: Path, *, fingerprinted: bool = False, groups: str = "single") -> Path:
     if not fingerprinted and (output.exists() or output.is_symlink()):
         raise SystemExit(f"output already exists: {output}")
     if os.environ.get('NO_CACHE') != '1':
@@ -183,11 +183,18 @@ def build(output: Path, cache_root: Path, *, fingerprinted: bool = False) -> Pat
     manifest: dict[str, object] = {"modules": modules, "compiled_sources": sources, "interpreted": sorted(INTERPRETED)}
     digest = source_digest(REPO, modules)
     identity = toolchain(REPO, sources)
+    separate: bool | list[tuple[list[str], str | None]] = False
+    if groups == "eight":
+        separate = compilation_groups(sources)
+        identity["layout"] = groups
+        manifest["compilation_groups"] = {name: files for files, name in separate}
+    elif groups != "single":
+        raise ValueError(f"Unknown mypyc layout: {groups}")
     fingerprint = build_fingerprint(REPO, identity, digest)
     if fingerprinted:
         output = output.parent / f'domain-{fingerprint}'
     cache = cache_root / cache_key(identity)
-    os.environ.setdefault("MAX_JOBS", "2")
+    jobs = int(os.environ.get("MAX_JOBS", "2"))
     with build_lock(cache_root / '.build.lock'):
         if fingerprinted and (output.exists() or output.is_symlink()):
             if not reusable_snapshot(output, fingerprint, identity=identity, digest=digest):
@@ -196,9 +203,9 @@ def build(output: Path, cache_root: Path, *, fingerprinted: bool = False) -> Pat
                 raise RuntimeError('source changed during snapshot verification; refusing reuse')
             print(f'Reusing verified mypyc snapshot: {output}', flush=True)
             return output
-        print(f"Compiling {len(sources)} local modules in one mypyc group", flush=True)
+        print(f"Compiling {len(sources)} local modules (layout: {groups}, C jobs: {jobs})", flush=True)
         from setuptools import setup
-        from mypyc.build import mypycify
+        from mypyc.build import include_dir, mypycify
         cache.mkdir(parents=True, exist_ok=True)
         (cache / 'startup.json').write_bytes(inventory_bytes)
         (cache / 'toolchain.json').write_text(json.dumps(identity, indent=2))
@@ -212,12 +219,25 @@ def build(output: Path, cache_root: Path, *, fingerprinted: bool = False) -> Pat
                     else "unavailable; full changed-extension rebuilds")
                 print(f'Build cache: {cache}; ccache: {cache_status}', flush=True)
                 progress_stream = sys.stdout
-                progress_command = progress_build_ext(progress_stream, cache_enabled=cached)
+                progress_command = progress_build_ext(progress_stream, cache_enabled=cached, jobs=jobs)
                 with log_path.open("w") as log, redirect_stdout(log), redirect_stderr(log):
                     extensions = mypycify(
                         mypy_build_args(REPO, sources),
-                        opt_level="3", multi_file=True, target_dir=str(cache / "csrc"),
+                        opt_level="3", multi_file=True, separate=separate, target_dir=str(cache / "csrc"),
                     )
+                    if separate:
+                        # mypyc emits tentative definitions of exports_<dependency>
+                        # in the group header included by every C translation unit.
+                        for extension in extensions:
+                            if extension.name.endswith("__mypyc"):
+                                extension.extra_compile_args = [*extension.extra_compile_args, "-fcommon"]
+                                # Incremental mypyc may omit the conditional runtime
+                                # source needed by watchexec_shell_manager.
+                                runtime = "bytearray_extra_ops.c"
+                                if extension.name == "te2_explorer__mypyc" and not any(
+                                    Path(src).name == runtime for src in extension.sources
+                                ):
+                                    extension.sources.append(str(Path(include_dir()) / runtime))
                     inputs = generated_cache_inputs(cache, identity)
                     report_cache_inputs(cache / 'compile-inputs.json', inputs, progress_stream)
                     setup(
@@ -276,6 +296,7 @@ def main() -> None:
     commands.add_parser("inventory").add_argument("--output", type=Path, required=True)
     build_parser = commands.add_parser("build")
     build_parser.add_argument("--output", type=Path, required=True)
+    build_parser.add_argument("--groups", choices=("single", "eight"), default="single")
     build_parser.add_argument('--fingerprinted', action='store_true', help='Publish/reuse a content-addressed snapshot beside --output')
     build_parser.add_argument('--activate-link', type=Path, help='Activate the actual published/reused snapshot after success')
     build_parser.add_argument('--retain-activated', action='store_true', help='Prune old editable snapshots after activation')
@@ -298,7 +319,7 @@ def main() -> None:
     if args.command == "inventory":
         inventory(args.output.resolve())
     elif args.command == "build":
-        result = build(args.output.absolute(), args.cache_dir.resolve(), fingerprinted=args.fingerprinted)
+        result = build(args.output.absolute(), args.cache_dir.resolve(), fingerprinted=args.fingerprinted, groups=args.groups)
         if args.activate_link:
             activate(result, args.activate_link.absolute())
             if args.retain_activated:

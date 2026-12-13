@@ -40,7 +40,7 @@ sources = [name.replace('.', '/') + '.py' for name in sorted(names)]
 extensions = mypycify(mypy_build_args(repo, sources), multi_file=True,
                       target_dir=str(output / 'csrc'))
 setup(name='runtime-protocol-fixture', ext_modules=extensions,
-      cmdclass={'build_ext': progress_build_ext(sys.stdout)},
+      cmdclass={'build_ext': progress_build_ext(sys.stdout, jobs=4)},
       script_args=['build_ext', '--build-lib', str(output / 'lib'),
                    '--build-temp', str(output / 'temp')])
 isolated = output / 'isolated'

@@ -23,14 +23,31 @@ def test_publishes_to_resolved_root_and_reuses_existing_cache() -> None:
     assert commands[0][commands[0].index('--output') + 1] == str(snapshot)
     assert '--fingerprinted' in commands[0]
     assert commands[0][commands[0].index('--cache-dir') + 1] == '/checkout/.codex-scratch/mypyc-build-cache'
-    assert commands[0][-1] == '/checkout/.codex-scratch/mypyc-active'
-    assert '--activate-link' in commands[0]
+    assert commands[0][commands[0].index('--activate-link') + 1] == '/checkout/.codex-scratch/mypyc-active'
+    assert '--retain-activated' in commands[0]
+
+
+def test_jobs_flag_overrides_environment(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv('MAX_JOBS', '1')
+    monkeypatch.setattr(sys, 'argv', ['build_mypyc.py', '--jobs', '4', '--no-cache', '--no-activate'])
+    calls = []
+    monkeypatch.setattr(build_mypyc.subprocess, 'run', lambda command, **kw: calls.append(kw['env']['MAX_JOBS']))
+    build_mypyc.main()
+    assert calls == ['4']
 
 
 def test_no_activate_has_no_activation_command() -> None:
     _, commands = build_commands(repo=Path('/checkout'), python='/python', cache_home=Path('/cache'),
         compiler_cache=Path('/compiler'), name='unique', activate=False)
     assert len(commands) == 1
+    assert '--groups' not in commands[0]
+
+
+def test_eight_group_prototype_is_explicit() -> None:
+    _, commands = build_commands(repo=Path('/checkout'), python='/python', cache_home=Path('/cache'),
+        compiler_cache=Path('/compiler'), name='unique', activate=False, groups='eight')
+    assert commands[0][commands[0].index('--groups') + 1] == 'eight'
+    assert '--activate-link' not in commands[0]
 
 
 def test_failed_build_never_activates(monkeypatch: pytest.MonkeyPatch) -> None:

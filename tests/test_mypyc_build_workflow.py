@@ -9,6 +9,7 @@ import json
 import os
 from pathlib import Path
 import sysconfig
+import threading
 import shutil
 import subprocess
 import sys
@@ -183,6 +184,72 @@ def test_real_ccache_miss_then_hit_in_isolated_cache(tmp_path):
         assert workflow.ccache_target_status(target.executable, target.log_path) == expected
 
 
+@pytest.mark.parametrize('jobs', [1, 4])
+def test_one_extension_compiles_with_requested_jobs(tmp_path, monkeypatch, jobs):
+    from setuptools import Distribution, Extension
+    cc = shutil.which('cc')
+    if not cc:
+        pytest.skip('requires a C compiler')
+    monkeypatch.setenv('CC', cc)
+    sources = []
+    for i in range(8):
+        source = tmp_path / f'part{i}.c'
+        source.write_text(f'int part{i}(void) {{ return {i}; }}\n')
+        sources.append(str(source))
+    output = io.StringIO()
+    command = workflow.progress_build_ext(output, jobs=jobs)(Distribution({
+        'ext_modules': [Extension('fixture', sources)]}))
+    command.build_lib = str(tmp_path / 'lib')
+    command.build_temp = str(tmp_path / 'temp')
+    command.ensure_finalized()
+    # Synchronize each wave after actual process launch, not on wall-clock speed.
+    wave = threading.Barrier(jobs, timeout=10)
+    lock = threading.Lock()
+    active = set()
+    peaks = []
+
+    class ObservedProcess(subprocess.Popen):
+        def __init__(self, *args, **kwargs):
+            super().__init__(*args, **kwargs)
+            if '-c' not in self.args or not any(src in self.args for src in sources):
+                return
+            with lock:
+                active.add(self.pid)
+                peaks.append(len(active))
+            try:
+                wave.wait()
+            finally:
+                with lock:
+                    active.remove(self.pid)
+                wave.wait()
+
+    monkeypatch.setattr(subprocess, 'Popen', ObservedProcess)
+    command.run()
+    assert len(peaks) == 8 and max(peaks) == jobs
+    assert output.getvalue().count('[fixture]') == 8
+    assert Path(command.get_ext_fullpath('fixture')).is_file()
+
+
+def test_parallel_compile_error_prevents_link(tmp_path):
+    from setuptools import Distribution, Extension
+    if not shutil.which('cc'):
+        pytest.skip('requires a C compiler')
+    good, bad = tmp_path / 'good.c', tmp_path / 'bad.c'
+    good.write_text('int good(void) { return 1; }\n')
+    bad.write_text('#error intentional failure\n')
+    output = io.StringIO()
+    command = workflow.progress_build_ext(output, jobs=4)(Distribution({
+        'ext_modules': [Extension('broken', [str(good), str(bad)])]}))
+    command.build_lib = str(tmp_path / 'lib')
+    command.build_temp = str(tmp_path / 'temp')
+    command.ensure_finalized()
+    from setuptools.errors import CompileError
+    with pytest.raises(CompileError):
+        command.run()
+    assert 'bad.c [broken]' not in output.getvalue()
+    assert not Path(command.get_ext_fullpath('broken')).exists()
+
+
 def test_real_build_ext_reports_target_cache_results(tmp_path, monkeypatch):
     from setuptools import Distribution, Extension
 
@@ -200,18 +267,21 @@ def test_real_build_ext_reports_target_cache_results(tmp_path, monkeypatch):
     monkeypatch.setenv('CCACHE_CONFIGPATH', str(config))
     source = tmp_path / 'fixture.c'
     source.write_text('int fixture(void) { return 1; }\n')
+    other = tmp_path / 'other.c'
+    other.write_text('int other(void) { return 2; }\n')
     output = io.StringIO()
     for expected in ['Compiled (cache miss)', 'Cache hit']:
         output.seek(0)
         output.truncate()
-        command = workflow.progress_build_ext(output, cache_enabled=True)(Distribution({
-            'ext_modules': [Extension('fixture', [str(source)])]}))
+        command = workflow.progress_build_ext(output, cache_enabled=True, jobs=4)(Distribution({
+            'ext_modules': [Extension('fixture', [str(source), str(other)])]}))
         command.build_lib = str(tmp_path / 'lib')
         command.build_temp = str(tmp_path / 'temp')
         command.force = True
         command.ensure_finalized()
         command.run()
-        assert f'[mypyc 1/1] {expected} fixture.c' in output.getvalue()
+        assert f'{expected} fixture.c [fixture]' in output.getvalue()
+        assert f'{expected} other.c [fixture]' in output.getvalue()
     assert not list(tmp_path.rglob('.ccache-target-*'))
 
 
@@ -232,6 +302,22 @@ def snapshot(path, *, abi=None):
         'libraries': {'lib/module.so': hashlib.sha256(b'fixture').hexdigest()},
     }))
     return path
+
+
+def test_named_groups_are_complete_and_stable():
+    paths = ['app/apps/code_te2/' + name for name in (
+        'stores.py', 'native_worker.py', 'host/editor_actions_backend.py',
+        'host/runner_profiles_backend.py', 'explorer/context.py', 'monaco_editor/editor_ws.py',
+        'ui_ipc/sidebar_ws.py', 'workbench_adapter_shell_manager.py')]
+    groups = workflow.compilation_groups(paths)
+    assert len(groups) == 8
+    assert sorted(file for files, _ in groups for file in files) == sorted(paths)
+    assert workflow.compilation_groups(paths[::-1]) == groups
+    extra = 'app/apps/code_te2/terminal_new.py'
+    larger = workflow.compilation_groups([extra, *paths])
+    assert [(sorted([*files, extra]) if name == 'te2_terminal' else files, name)
+            for files, name in groups] == larger
+    assert workflow.cache_key({'sources': paths}) != workflow.cache_key({'sources': paths, 'layout': 'eight'})
 
 
 def test_source_digest_changes_without_changing_toolchain_cache_key(tmp_path):
