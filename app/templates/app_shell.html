@@ -610,9 +610,91 @@
             let events = null;
             let appDef = null;
             let bootstrapApp = null;
+            let released = false;
+            let seenRunning = false;
+            let exitRevision = 0;
+            let exitTimer = null;
+            let lifecycleSocket = null;
+            let retryTimer = null;
+            let retryDelay = 600;
+
+            function retryLifecycle() {
+                if (done || retryTimer !== null) return;
+                retryTimer = setTimeout(() => {
+                    retryTimer = null;
+                    monitorLifecycle();
+                }, retryDelay);
+                retryDelay = Math.min(15000, retryDelay * 2);
+            }
+
+            function monitorLifecycle() {
+                if (done || lifecycleSocket) return;
+                const proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
+                let socket;
+                try {
+                    socket = new WebSocket(`${proto}//${window.location.host}/ws/apps`);
+                } catch (_) { retryLifecycle(); return; }
+                lifecycleSocket = socket;
+                socket.addEventListener('message', event => {
+                    if (socket !== lifecycleSocket || done) return;
+                    const message = parseEventPayload(event);
+                    const payload = message?.payload;
+                    if (!payload) return;
+                    if (message.type === 'apps_snapshot' || message.type === 'catalog_snapshot') {
+                        if (!Array.isArray(payload.running_ids) || !payload.running_ids.every(id => typeof id === 'string')) return;
+                        retryDelay = 600;
+                        observeRunning(payload.running_ids.includes(appId));
+                    } else if (message.type === 'app_running_changed' && payload.app_id === appId &&
+                               typeof payload.running === 'boolean') {
+                        observeRunning(payload.running, payload.event_type === 'quit');
+                    }
+                });
+                socket.addEventListener('close', () => {
+                    if (socket !== lifecycleSocket) return;
+                    lifecycleSocket = null;
+                    cancelExitCheck();
+                    retryLifecycle();
+                });
+            }
+
+            function cancelExitCheck() {
+                ++exitRevision;
+                clearTimeout(exitTimer);
+                exitTimer = null;
+            }
+
+            function observeRunning(running, explicitQuit = false) {
+                if (done) return;
+                if (running) {
+                    seenRunning = true;
+                    cancelExitCheck();
+                    return;
+                }
+                if (!seenRunning && !explicitQuit) return;
+                if (exitTimer !== null && !explicitQuit) return;
+                cancelExitCheck();
+                const revision = exitRevision;
+                // A replacement worker can take over between exit and registration.
+                // Only a successful framework response can confirm absence.
+                exitTimer = setTimeout(async () => {
+                    exitTimer = null;
+                    try {
+                        const apps = await teFetch('/api/apps/running', { cache: 'no-store' });
+                        if (revision !== exitRevision || done || !Array.isArray(apps) ||
+                            !apps.every(app => typeof app?.app_id === 'string') ||
+                            apps.some(app => app.app_id === appId)) return;
+                        cleanup();
+                        window.location.replace('/');
+                    } catch (_) { /* Connection failure is not an exit signal. */ }
+                }, explicitQuit ? 0 : 1500);
+            }
 
             function cleanup() {
                 done = true;
+                cancelExitCheck();
+                clearTimeout(retryTimer);
+                lifecycleSocket?.close();
+                lifecycleSocket = null;
                 if (events) {
                     try { events.close(); } catch (_) {}
                     events = null;
@@ -655,12 +737,17 @@
             return await new Promise((resolve, reject) => {
                 function resolveApp() {
                     const resolved = appDef;
-                    cleanup();
+                    released = true;
+                    // Each embedded app would otherwise permanently occupy an HTTP/1.1 slot.
+                    events.close();
+                    events = null;
+                    if (appRequiresBackend(resolved)) monitorLifecycle();
+                    else cleanup();
                     resolve(resolved);
                 }
 
                 function applyReadiness(readiness) {
-                    if (done || !appDef) return;
+                    if (done || released || !appDef) return;
                     const status = normalizeReadinessStatus(readiness);
                     if (status === 'ready') {
                         startupMark('shell.readiness_released');
@@ -711,10 +798,16 @@
                 }
 
                 events = new EventSource(`/api/apps/events?app_id=${encodeURIComponent(appId)}`);
+                window.addEventListener('pagehide', event => { if (!event.persisted) cleanup(); });
+                events.addEventListener('error', cancelExitCheck);
                 for (const eventName of ['apps_snapshot', 'catalog_snapshot']) {
                     events.addEventListener(eventName, (event) => {
                         const payload = parseEventPayload(event);
-                        if (payload) {
+                        if (payload && !done) {
+                            if (Array.isArray(payload.running_ids) && payload.running_ids.every(id => typeof id === 'string')) {
+                                observeRunning(payload.running_ids.includes(appId));
+                            }
+                            if (released) return;
                             applyBootstrap(payload);
                             applyCatalog(payload);
                         }
@@ -728,7 +821,9 @@
                 });
                 events.addEventListener('app_running_changed', (event) => {
                     const payload = parseEventPayload(event) || {};
-                    if (String(payload.app_id || '').trim() === appId && payload.running === false) {
+                    if (String(payload.app_id || '').trim() !== appId || typeof payload.running !== 'boolean') return;
+                    observeRunning(payload.running, payload.event_type === 'quit');
+                    if (!released && !payload.running) {
                         if (appDef) {
                             applyReadiness({ app_id: appId, status: 'stopped' });
                         } else {

@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import test from 'node:test';
+import { recoveryTarget } from '../main_page/frontend/terminal-selection.ts';
 
 
 const source = fs.readFileSync(
@@ -24,8 +25,19 @@ test('new terminals attach by returned ID and restore cannot suppress rebinds', 
   assert.match(create, /if \(!socketRegistered \|\| shellId !== createdId\) emitTerminalRegister\(createdId\)/);
   const rebind = source.slice(source.indexOf("socket.on('terminal:rebind_required'"), source.indexOf('ws = socket;'));
   assert.doesNotMatch(rebind, /if \(!restoringShell\)/);
-  assert.match(rebind, /restoringShell = false;\s*shellId = null;/);
-  assert.match(rebind, /emitTerminalRegister\('auto'\)/);
+  assert.match(rebind, /reconcileShells\(/);
+  assert.doesNotMatch(rebind, /emitTerminalRegister\('auto'\)/);
+});
+
+test('recovery preserves retained tasks and follows live fallback after dismissal', () => {
+  const task = { id: 'task', task: true, status: 'exited' };
+  const live = [{id:'a',status:'live'}, {id:'b',status:'live'}];
+  assert.equal(recoveryTarget([...live, task], 'task', 'a', 'b'), 'task');
+  assert.equal(recoveryTarget(live, 'task', 'a', 'b'), 'a');
+  assert.equal(recoveryTarget(live, 'gone', null, 'b'), 'b');
+  assert.equal(recoveryTarget(live, 'gone', null, 'gone'), 'a');
+  assert.equal(recoveryTarget([task], 'gone', null, null), 'task');
+  assert.equal(recoveryTarget([], 'gone', null, null), null);
 });
 
 test('terminal drawer uses reliable control and generation-fenced history', () => {
@@ -42,7 +54,7 @@ test('terminal drawer uses reliable control and generation-fenced history', () =
   assert.match(source, /reconcileTerminalOutput\(appliedOutputOffset, record\)/);
   assert.doesNotMatch(source, /trimPrimedOverlap/);
   assert.doesNotMatch(source, /msg\.stdout_text/);
-  assert.match(source, /await ensureTerminalSocket\(\);\s*emitTerminalRegister/);
+  assert.match(source, /await ensureTerminalSocket\(\);\s*if \(restoringShell && socketConnected\(\)\) await reconcileShells/);
 });
 
 test('terminal identity resets xterm before asynchronous helper rebinding', () => {

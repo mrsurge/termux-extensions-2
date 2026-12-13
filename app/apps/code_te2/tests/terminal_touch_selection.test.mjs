@@ -326,7 +326,8 @@ test('terminal owners cancel gestures at socket/session handoff boundaries', () 
   assert.match(standalone, /function clearSocket\(\): void \{\s*state\.touchSelection\?\.cancelGesture\?\.\(\)/);
   assert.match(standalone, /cancelGesture\(\) \{ touchSelection\?\.cancelGesture\?\.\(\); \}/);
   const drawer = fs.readFileSync(new URL('../main_page/frontend/host-terminal-drawer.ts', import.meta.url), 'utf8');
-  assert.match(drawer, /function emitTerminalRegister\([^\n]+\n\s*\+\+taskViewGeneration;\s*completedTaskId = null;\s*touchSelectionDisposable\?\.cancelGesture\?\.\(\)/);
+  assert.match(drawer, /function invalidateBinding\(\): void \{\s*\+\+taskViewGeneration;/);
+  assert.match(drawer, /function emitTerminalRegister\([^\n]+\n\s*invalidateBinding\(\);\s*completedTaskId = null;\s*touchSelectionDisposable\?\.cancelGesture\?\.\(\)/);
   const explorer = fs.readFileSync(new URL('../../file_explorer/terminal_drawer.ts', import.meta.url), 'utf8');
   assert.match(explorer, /touchBinding\?\.cancelGesture\?\.\(\);\s*view\.reset\(\)/);
 });

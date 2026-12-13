@@ -20,6 +20,17 @@ def test_literal_task_fields(tmp_path: Path) -> None:
     assert not (tmp_path / "UNEXPECTED").exists()
 
 
+def test_task_command_substitution_preserves_literal_paths(tmp_path: Path) -> None:
+    source = tmp_path / "a ' $(touch UNEXPECTED) file.c"
+    argv = task_shell_argv(
+        """printf '%s\\n' %f "%f.o" '%d' $(printf '%s' '-Ia -Ib')""",
+        ("$(touch UNEXPECTED)",), source, "sh")
+    result = subprocess.run(argv, cwd=tmp_path, check=True, capture_output=True, text=True)
+    assert result.stdout.splitlines() == [
+        str(source), f"{source}.o", str(tmp_path), "-Ia", "-Ib", "$(touch UNEXPECTED)"]
+    assert not (tmp_path / "UNEXPECTED").exists()
+
+
 def test_task_shell_exit_status(tmp_path: Path) -> None:
     rc = tmp_path / "custom rc"
     rc.write_text("export TE2_TASK_TEST=91\n")

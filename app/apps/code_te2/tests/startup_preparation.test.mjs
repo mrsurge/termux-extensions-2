@@ -228,8 +228,27 @@ test('real lifecycle stream starts preparation on catalog but releases only on r
       close() { calls.push('closed'); }
       emit(name, payload) { this.handlers.get(name)({ data: JSON.stringify(payload) }); }
     }
+    let socket;
+    class WebSocket {
+      handlers = new Map();
+      constructor(url) { this.url = url; socket = this; }
+      addEventListener(name, fn) { this.handlers.set(name, fn); }
+      emit(type, payload) { this.handlers.get('message')({ data: JSON.stringify({ type, payload }) }); }
+      close() { this.handlers.get('close')(); }
+    }
+    let pending;
+    let running = [{app_id:'code_te2'}];
     const context = vm.createContext({
-      EventSource, window: {}, appId: 'code_te2', host: { setTitle() {} },
+      EventSource, WebSocket, window: { addEventListener() {}, location: {
+        protocol: 'https:', host: 'example.test', replace: url => calls.push(url) } },
+      appId: 'code_te2', host: { setTitle() {} },
+      setTimeout(fn) { pending = fn; return 1; },
+      clearTimeout() { pending = undefined; },
+      teFetch: async url => {
+        assert.equal(url, '/api/apps/running');
+        if (!running) throw new Error('offline');
+        return running;
+      },
       teStateStore: null, debugFullStack: false, runtimeStartupDebug: false,
       startupMark() {}, renderBackendReadinessPlaceholder() {},
       normalizeReadinessStatus: readiness => readiness.status,
@@ -245,6 +264,7 @@ test('real lifecycle stream starts preparation on catalog but releases only on r
     });
     gate.then(() => { released = true; }, () => {});
     stream.emit('apps_snapshot', {
+      running_ids: ['code_te2'],
       catalog: [{ id: 'code_te2', readiness: { status: 'starting' } }],
       app_bootstrap: { app_id: 'code_te2', app: { entrypoints: { frontend_template: 'template.html' } } },
     });
@@ -258,6 +278,27 @@ test('real lifecycle stream starts preparation on catalog but releases only on r
       assert.equal(released, false);
       stream.emit('app_readiness_changed', { app_id: 'code_te2', readiness: { status: 'ready' } });
       await gate;
+      assert.deepEqual(calls, ['prepare', 'closed']);
+      assert.equal(socket.url, 'wss://example.test/ws/apps');
+      socket.emit('app_running_changed', { app_id:'other', running:false });
+      assert.equal(pending, undefined);
+      socket.emit('app_running_changed', { app_id:'code_te2', running:false });
+      socket.emit('app_running_changed', { app_id:'code_te2', running:true });
+      assert.equal(pending, undefined);
+      const old = socket;
+      old.close();
+      await pending();
+      assert.notEqual(socket, old);
+      socket.emit('apps_snapshot', { running_ids: [] });
+      await pending(); // Replacement already running.
+      running = null;
+      socket.emit('catalog_snapshot', { running_ids: [] });
+      await pending(); // Failed confirmation must not count as termination.
+      assert.deepEqual(calls, ['prepare', 'closed']);
+      running = [];
+      socket.emit('apps_snapshot', { running_ids: [] });
+      await pending();
+      assert.deepEqual(calls, ['prepare','closed','/']);
     }
     assert.equal(calls.includes('closed'), true);
   }
