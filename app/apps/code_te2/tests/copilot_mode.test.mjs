@@ -38,6 +38,8 @@ test('status click waits for editor confirmation and menu follows focus and fall
   t.after(() => { delete globalThis.MutationObserver; });
   const doc = win.document;
   const menu = doc.createElement('div'), button = doc.createElement('button');
+  doc.body.innerHTML = '<div id="mi-copilot-account"><span></span></div>';
+  const label = doc.querySelector('#mi-copilot-account span');
   let requests = 0;
   const stop = bindSuggestionMode('test', menu, button, () => requests++);
   const main = suggestionIndicator('test'), second = suggestionIndicator('test', 'secondary');
@@ -51,14 +53,23 @@ test('status click waits for editor confirmation and menu follows focus and fall
   button.click();
   assert.equal(requests, 1);
   await check(false);
+  assert.equal(label.textContent, 'GitHub Copilot Account…');
+  for (const [account, expected] of [['checking', 'Checking'], ['unavailable', 'GitHub Copilot Unavailable'],
+      ['missing', 'Install'], ['signed-out', 'Sign In'], ['authorized', 'Sign Out']]) {
+    main.account(account);
+    await t.waitFor(() => assert.ok(label.textContent.startsWith(expected)));
+    await check(false);
+  }
   main.update(true);
   await check(true);
   doc.documentElement.dataset.te2ActiveArea = 'secondary';
   await check(false);
+  assert.equal(label.textContent, 'GitHub Copilot Account…');
   second.update(true);
   await check(true);
   second.update(false);
   await check(false);
   doc.documentElement.dataset.te2MobileEditorOwner = 'primary';
   await check(true);
+  assert.equal(label.textContent, 'Sign Out of GitHub Copilot…');
 });

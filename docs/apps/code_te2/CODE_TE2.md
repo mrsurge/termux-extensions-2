@@ -2457,7 +2457,10 @@ restore never installs or prompts. If signed out, the editor offers a device-cod
 the language server owns the credentials. Regular suggestions remain on until
 authorization is confirmed. Cancel closes the pending session. Turning off
 suggestions does not sign out; the separate Sign Out action can affect other
-windows sharing the backend account. Remember suggestion mode defaults to on
+windows sharing the backend account. The Editor menu starts with a neutral
+GitHub Copilot Account action and rechecks authorization before offering
+sign-out. An unavailable adapter is not evidence of sign-in or sign-out.
+Remember suggestion mode defaults to on
 per client, separately for each editor. Restore checks authorization silently.
 
 Monaco shows the inline toolbar on hover on desktop and automatically with
@@ -6793,8 +6796,9 @@ no native Bun server, public route or protocol change is implied. Tests and the
 standalone pipe microbenchmark are under `tests/wba_runtime_io.test.mjs` and
 `tests/benchmark_wba_pipe.mjs`.
 
-Worker startup schedules filesystem-only runtime discovery via `asyncio.to_thread`
-(`workbench_runtime_discovery.py`). Discovered Bun is preferred over Node, with
+Worker startup schedules background runtime discovery via `asyncio.to_thread`
+(`workbench_runtime_discovery.py`). Discovered Bun is preferred over Node only
+if `bun --version` exits successfully within two seconds, with
 `TE2_WORKBENCH_ADAPTER_NODE_BIN` retaining explicit override precedence. WBA launch
 only reads the completed result; pending/failed discovery defaults to `node`, never
 awaits a probe, and never invokes the general login-shell/npm toolchain resolver.

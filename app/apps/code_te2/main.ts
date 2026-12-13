@@ -1616,10 +1616,10 @@ export default async function initFileEditor(rootEl: HTMLElement, api: HostApi, 
   });
 
   const stopWrapMenu = wrap.listen(() => setMenuChecked(miToggleWrap, wrap.value(null)));
-  bindMenuToggle(requireEl('#mi-copilot-sign-out'), async () => {
+  bindMenuToggle(requireEl('#mi-copilot-account'), async () => {
     try {
-      await uiIpcConnections.requestBackendEditorCommand({ command: 'editor.copilotSignOut' });
-    } catch { host.toast('Could not open Copilot sign-out.'); }
+      await uiIpcConnections.requestBackendEditorCommand({ command: 'editor.copilotAccount' });
+    } catch { host.toast('Could not check the Copilot account.'); }
   });
   const copilotMenu = requireEl('#mi-toggle-copilot');
   const suggestionButton = requireEl('#suggestion-mode');

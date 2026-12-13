@@ -133,7 +133,7 @@ async def handle_host_editor_command_request(
     source_name: str,
 ) -> JsonMap:
     command = str(data.get("command") or "").strip()
-    allowed = {"undo", "redo", "cut", "copy", "paste", "selectAll", "editor.toggleSuggestionMode", "editor.copilotSignOut"}
+    allowed = {"undo", "redo", "cut", "copy", "paste", "selectAll", "editor.toggleSuggestionMode", "editor.copilotAccount"}
     if command not in allowed:
         raise ValueError("unsupported editor command")
     await editor_runtime_emit_room_event(

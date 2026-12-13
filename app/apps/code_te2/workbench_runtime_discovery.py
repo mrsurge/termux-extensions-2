@@ -7,6 +7,7 @@ import logging
 import os
 from pathlib import Path
 import shutil
+import subprocess
 import sys
 from collections.abc import Mapping
 
@@ -22,13 +23,18 @@ def _termux_node(environ: Mapping[str, str]) -> str | None:
 
 
 def discover_runtime(environ: Mapping[str, str]) -> str:
-    """Filesystem-only checks: do not fork shells or execute version probes."""
+    """Background only: an installed Bun may have broken dynamic library links."""
     override = environ.get("TE2_WORKBENCH_ADAPTER_NODE_BIN", "").strip()
     if override:
         return override
     bun = shutil.which("bun", path=environ.get("PATH", os.defpath))
     if bun:
-        return bun
+        try:
+            subprocess.run([bun, "--version"], env=environ, check=True, timeout=2,
+                           stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            return bun
+        except (OSError, subprocess.SubprocessError) as exc:
+            log.warning("Bun startup check failed; trying Node: %s", exc)
     termux = _termux_node(environ)
     if termux:
         return termux

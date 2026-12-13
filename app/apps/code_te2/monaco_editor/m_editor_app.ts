@@ -509,6 +509,7 @@ export function startWorkingEditorRuntime(options: WorkingEditorBootOptions): Wo
   let copilotRequestSequence = 0;
   let closeCopilotModal: (() => void) | undefined;
   function cancelCopilotFlow(): void {
+    if (checkingCopilot || closeCopilotModal) indicator.account('unknown');
     checkingCopilot = false;
     ++copilotToggleRevision;
     closeCopilotModal?.();
@@ -524,11 +525,15 @@ export function startWorkingEditorRuntime(options: WorkingEditorBootOptions): Wo
       if (revision !== copilotToggleRevision || lifetime.isDisposed()) return;
       closeCopilotModal = undefined;
       if (result === 'installed') void enableCopilot(false);
-      else if (result === 'authorized') applySuggestionMode(true);
+      else if (result === 'authorized') {
+        indicator.account('authorized');
+        applySuggestionMode(true);
+      }
       else if (mode !== 'sign-out' || result === 'signed-out') {
+        if (result === 'signed-out') indicator.account('signed-out');
         suggestionPrefs.save(false);
         disableCopilot();
-      }
+      } else indicator.account('unknown');
     }, () => editorRpcCall(EDITOR_RPC_METHODS.copilotInstall, {}, { timeoutMs: 480000 }));
   }
 
@@ -572,15 +577,25 @@ export function startWorkingEditorRuntime(options: WorkingEditorBootOptions): Wo
     void enableCopilot(true);
   }
 
-  async function enableCopilot(silent: boolean): Promise<void> {
+  async function checkCopilotAccount(): Promise<void> {
+    if (checkingCopilot || closeCopilotModal) return;
+    await enableCopilot(false, true);
+  }
+
+  async function enableCopilot(silent: boolean, accountOnly = false): Promise<void> {
     checkingCopilot = true;
+    indicator.account('checking');
     const revision = ++copilotToggleRevision;
-    const status = await editorWbaRpcCall('copilot.status', {}, { timeoutMs: 11000 }).catch(() => null);
+    const status = wbaRpcSocket?.connected
+      ? await editorWbaRpcCall('copilot.status', {}, { timeoutMs: 11000 }).catch(() => null) : null;
     if (revision !== copilotToggleRevision || lifetime.isDisposed()) return;
     checkingCopilot = false;
-    if (silent && !suggestionPrefs.wantsCopilot()) { disableCopilot(); return; }
     const authStatus = recordValue(status).status;
+    indicator.account(authStatus === 'authorized' || authStatus === 'signed-out' || authStatus === 'missing'
+      ? authStatus : 'unavailable');
+    if (silent && !suggestionPrefs.wantsCopilot()) { disableCopilot(); return; }
     const authorized = authStatus === 'authorized';
+    if (accountOnly && authorized) { promptCopilot('sign-out'); return; }
     applySuggestionMode(authorized);
     if (silent) return;
     if (authStatus === 'missing') { promptCopilot('install'); return; }
@@ -599,8 +614,8 @@ export function startWorkingEditorRuntime(options: WorkingEditorBootOptions): Wo
       ? [KeyMod.CtrlCmd | KeyMod.Alt | KeyCode.KeyG] : [];
     control.addAction({ id: 'editor.toggleSuggestionMode', label: 'Toggle Copilot Suggestions',
       keybindings: keybinding, contextMenuGroupId: 'navigation', run: toggleCopilot });
-    control.addAction({ id: 'editor.copilotSignOut', label: 'Sign Out of GitHub Copilot',
-      keybindings: [], contextMenuGroupId: 'navigation', run: async () => promptCopilot('sign-out') });
+    control.addAction({ id: 'editor.copilotAccount', label: 'GitHub Copilot Account…',
+      keybindings: [], contextMenuGroupId: 'navigation', run: checkCopilotAccount });
   }
   const wrap = localWordWrap(rendererContext.identity.mainPageClientInstanceId ?? rendererContext.identity.clientInstanceId);
   function refreshWrap(touch = false): void {
@@ -1455,8 +1470,8 @@ export function startWorkingEditorRuntime(options: WorkingEditorBootOptions): Wo
           requestId, path: file, language, text, line: line - 1, character: column - 1, ...request,
         }, { timeoutMs: 15000 }));
         if (revision !== copilotToggleRevision) return;
-        if (reply.status === 'signed-out') { disableCopilot(); promptCopilot('sign-in'); return; }
-        if (reply.status === 'unavailable') { disableCopilot(); return; }
+        if (reply.status === 'signed-out') { disableCopilot(); indicator.account('signed-out'); promptCopilot('sign-in'); return; }
+        if (reply.status === 'unavailable') { disableCopilot(); indicator.account('unavailable'); return; }
         if (token.isCancellationRequested || candidate !== model || currentPath !== file ||
           candidate.getVersionId?.() !== version) return;
         if (reply.status === 'invalid-document' || reply.status === 'outside-workspace' ||
@@ -1467,7 +1482,10 @@ export function startWorkingEditorRuntime(options: WorkingEditorBootOptions): Wo
         const items = copilotInlineItems(reply.result, line, column, text);
         return { items };
       } catch {
-        if (!token.isCancellationRequested && revision === copilotToggleRevision) disableCopilot();
+        if (!token.isCancellationRequested && revision === copilotToggleRevision) {
+          disableCopilot();
+          indicator.account('unavailable');
+        }
       } finally {
         cancel?.dispose();
       }
@@ -2894,7 +2912,7 @@ export function startWorkingEditorRuntime(options: WorkingEditorBootOptions): Wo
           runIssuesCommand: runIssuesCommand,
           runFindCommand: runFindCommand,
           runEditCommand(_target, command) {
-            if (command === 'editor.copilotSignOut') { promptCopilot('sign-out'); return true; }
+            if (command === 'editor.copilotAccount') { void checkCopilotAccount(); return true; }
             if (command === 'editor.toggleSuggestionMode') {
               void toggleCopilot();
               return true;
@@ -2946,7 +2964,10 @@ export function startWorkingEditorRuntime(options: WorkingEditorBootOptions): Wo
               : typeof event.to === "string"
                 ? event.to
                 : null;
-          if (project && project !== win.__te2AdapterProject) disableCopilot();
+          if (project && project !== win.__te2AdapterProject) {
+            disableCopilot();
+            indicator.account('unknown');
+          }
           win.__te2AdapterReady = event.readyForDocumentOpen === true;
           if (project) win.__te2AdapterProject = project;
           if (event.readyForDocumentOpen === true) {
@@ -2975,6 +2996,7 @@ export function startWorkingEditorRuntime(options: WorkingEditorBootOptions): Wo
         runtimeSocketListeners.listen(wbaRpcSocket, "connect", () => {
           refreshExtensionContributions();
           console.log("[wba] socket connected");
+          indicator.account('unknown');
           notifyExtensionActivityBridgeReady();
           void extensionEditorMenuRuntime?.refresh("wba_connect");
           handleWbaSocketReadyForEditor("wba_socket_connect");
@@ -2982,6 +3004,7 @@ export function startWorkingEditorRuntime(options: WorkingEditorBootOptions): Wo
         runtimeSocketListeners.listen(wbaRpcSocket, "disconnect", () => {
           console.warn("[wba] socket disconnected");
           cancelCopilotFlow();
+          indicator.account('unavailable');
           if (copilotActive) applySuggestionMode(false);
           wbaConnectionRevision += 1;
           hoverCommands?.reset();

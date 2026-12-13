@@ -5,6 +5,7 @@ import asyncio
 import os
 from pathlib import Path
 import shutil
+import subprocess
 import sys
 import threading
 import unittest
@@ -14,10 +15,21 @@ from app.apps.code_te2 import workbench_runtime_discovery as runtime
 
 
 class RuntimeDiscoveryTests(unittest.IsolatedAsyncioTestCase):
-    def test_bun_preferred_without_probing_processes(self) -> None:
-        with patch.object(shutil, "which", return_value="/tools/bun") as which:
+    def test_bun_preferred_after_background_probe(self) -> None:
+        with patch.object(shutil, "which", return_value="/tools/bun") as which, patch.object(subprocess, "run") as probe:
             self.assertEqual(runtime.discover_runtime({"PATH": "/tools"}), "/tools/bun")
             which.assert_called_once_with("bun", path="/tools")
+            self.assertEqual(probe.call_args.args[0], ["/tools/bun", "--version"])
+            self.assertTrue(probe.call_args.kwargs["check"])
+            self.assertEqual(probe.call_args.kwargs["timeout"], 2)
+
+    def test_broken_bun_falls_back_to_termux_node(self) -> None:
+        prefix = "/data/data/com.termux/files/usr"
+        for failure in (subprocess.CalledProcessError(1, "bun"), subprocess.TimeoutExpired("bun", 2), OSError()):
+            with self.subTest(failure=failure), patch.object(shutil, "which", return_value="/tools/bun"), \
+                    patch.object(subprocess, "run", side_effect=failure), patch.object(Path, "is_file", return_value=True), \
+                    patch.object(os, "access", return_value=True), self.assertLogs(runtime.log, level="WARNING"):
+                self.assertEqual(runtime.discover_runtime({"PREFIX": prefix}), prefix + "/opt/nodejs-24/bin/node")
 
     def test_termux_uses_versioned_node_without_bun(self) -> None:
         with patch.object(shutil, "which", return_value=None), patch.object(Path, "is_file", return_value=True), patch.object(os, "access", return_value=True):

@@ -28,6 +28,16 @@ export function suggestionPreferences(client: string, role = 'primary') {
 }
 
 // Ephemeral display state only. Commands still use the host's editor RPC.
+export const accountLabels = {
+  unknown: 'GitHub Copilot Account…',
+  checking: 'Checking GitHub Copilot…',
+  missing: 'Install GitHub Copilot…',
+  'signed-out': 'Sign In to GitHub Copilot…',
+  authorized: 'Sign Out of GitHub Copilot…',
+  unavailable: 'GitHub Copilot Unavailable — Retry',
+};
+export type CopilotAccount = keyof typeof accountLabels;
+
 function channel(client: string) {
   return new BroadcastChannel('te2:suggestion-mode:' + client);
 }
@@ -36,28 +46,35 @@ export function suggestionIndicator(client: string, role = 'primary') {
   const bus = channel(client);
   const area = role === 'secondary' ? 'secondary' : 'primary';
   let enabled = false;
-  const publish = () => bus.postMessage({ area, enabled });
+  let account: CopilotAccount = 'unknown';
+  const publish = () => bus.postMessage({ area, enabled, account });
   bus.onmessage = (event: MessageEvent<unknown>) => {
     if (event.data === 'snapshot') publish();
   };
   publish();
   return {
     update(active: boolean) { enabled = active; publish(); },
-    dispose() { enabled = false; publish(); bus.close(); },
+    account(value: CopilotAccount) { account = value; publish(); },
+    dispose() { enabled = false; account = 'unknown'; publish(); bus.close(); },
   };
 }
 
-export function watchSuggestionMode(client: string, root: HTMLElement, render: (enabled: boolean) => void) {
+export function watchSuggestionMode(client: string, root: HTMLElement, render: (enabled: boolean, account: CopilotAccount) => void) {
   const bus = channel(client);
   const modes = { primary: false, secondary: false };
+  const accounts: Record<keyof typeof modes, CopilotAccount> = { primary: 'unknown', secondary: 'unknown' };
   const refresh = () => {
     const area = root.dataset.te2MobileEditorOwner ?? root.dataset.te2ActiveArea;
-    render(area === 'secondary' ? modes.secondary : modes.primary);
+    const owner = area === 'secondary' ? 'secondary' : 'primary';
+    render(modes[owner], accounts[owner]);
   };
   bus.onmessage = ({ data }: MessageEvent<unknown>) => {
     if (!data || typeof data !== 'object' || !('area' in data) || !('enabled' in data) ||
         (data.area !== 'primary' && data.area !== 'secondary') || typeof data.enabled !== 'boolean') return;
     modes[data.area] = data.enabled;
+    const status = 'account' in data ? data.account : null;
+    accounts[data.area] = status === 'authorized' || status === 'signed-out' || status === 'missing' ||
+      status === 'checking' || status === 'unavailable' ? status : 'unknown';
     refresh();
   };
   const observer = new MutationObserver(refresh);
