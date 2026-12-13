@@ -57,6 +57,7 @@ type AdapterRuntimeState = Omit<DispatchServerState, "config"> & {
   config: AdapterRuntimeConfig;
 };
 type RuntimeWorkbench = Omit<WorkbenchLike, "state"> & {
+  currentDocumentMarkers: InstanceType<typeof WorkbenchClient>['currentDocumentMarkers'];
   state?: Record<string, unknown>;
   status: () => Record<string, unknown>;
   getExtensions?: () => unknown[];
@@ -631,6 +632,7 @@ async function handleJsonRpc(
     if (!context?.connectionId) return { ...buildJsonRpcErrorReply(id, -32601, "copilot.editorSocketOnly") };
     const result = await handleCopilotSuggestion(
       context.connectionId, state.session.workspaceFolder, method, isRecord(params) ? params : {},
+      (file, text) => wb.currentDocumentMarkers(file, text),
     );
     return { jsonrpc: "2.0", id, result };
   }

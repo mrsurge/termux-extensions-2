@@ -8,13 +8,20 @@ export interface DiagnosticsSnapshotStats {
 }
 
 interface DiagnosticsSnapshotEntry {
+  document?: DiagnosticDocument | undefined;
   owner: string;
   resource: unknown;
   markers: unknown[];
   bytes: number;
 }
 
+interface DiagnosticDocument {
+  versionId: number;
+  textFingerprint: string;
+}
+
 interface DiagnosticsSnapshotOptions {
+  documentForResource?: (resource: unknown) => DiagnosticDocument | null;
   uriToString: (resource: unknown) => string;
   maxResources?: number;
   maxBytes?: number;
@@ -44,6 +51,7 @@ function estimateBytes(resource: unknown, markers: unknown[]): number {
  * this bounded snapshot alongside provider and workspace state.
  */
 export class DiagnosticsSnapshotStore {
+  private readonly documentForResource: DiagnosticsSnapshotOptions['documentForResource'];
   private readonly uriToString: (resource: unknown) => string;
   private readonly maxResources: number;
   private readonly maxBytes: number;
@@ -51,6 +59,7 @@ export class DiagnosticsSnapshotStore {
   private totalBytes = 0;
 
   constructor(options: DiagnosticsSnapshotOptions) {
+    this.documentForResource = options.documentForResource;
     this.uriToString = options.uriToString;
     this.maxResources = Math.max(
       1,
@@ -82,7 +91,8 @@ export class DiagnosticsSnapshotStore {
       if (!isUnknownArray(pair) || pair.length < 2) continue;
       const resource = pair[0];
       const resourceKey = this.uriToString(resource);
-      const markers = isUnknownArray(pair[1]) ? pair[1].slice() : [];
+      const raw = isRecord(pair[1]) ? pair[1].__json_with_buffers__ ?? pair[1].markers : pair[1];
+      const markers = isUnknownArray(raw) ? raw.slice() : [];
       if (!resourceKey) continue;
       const key = `${owner}\u0000${resourceKey}`;
       const previous = this.entries.get(key);
@@ -95,11 +105,27 @@ export class DiagnosticsSnapshotStore {
       if (!markers.length) continue;
       const bytes = estimateBytes(resource, markers);
       if (!Number.isFinite(bytes) || bytes > this.maxBytes) continue;
-      this.entries.set(key, { owner, resource, markers, bytes });
+      const doc = this.documentForResource?.(resource);
+      // Registry entries are mutable. Capture the revision at publication time.
+      const document = doc ? { versionId: doc.versionId, textFingerprint: doc.textFingerprint } : undefined;
+      this.entries.set(key, { owner, resource, markers, bytes, document });
       this.totalBytes += bytes;
       this.evictToBounds();
     }
     return changed;
+  }
+
+  currentMarkers(resource: unknown, current: DiagnosticDocument): Record<string, unknown>[] {
+    const result: Record<string, unknown>[] = [];
+    const uri = this.uriToString(resource);
+    for (const entry of this.entries.values()) {
+      if (entry.document?.versionId !== current.versionId ||
+          entry.document.textFingerprint !== current.textFingerprint || this.uriToString(entry.resource) !== uri) continue;
+      for (const marker of entry.markers) {
+        if (isRecord(marker) && (marker.modelVersionId == null || marker.modelVersionId === current.versionId)) result.push(marker);
+      }
+    }
+    return result;
   }
 
   clear(): void {

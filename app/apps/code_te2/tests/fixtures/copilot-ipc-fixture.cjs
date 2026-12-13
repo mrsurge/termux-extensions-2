@@ -34,6 +34,7 @@ process.on('message', message => {
       document = { ...document, ...message.params.textDocument, text: message.params.contentChanges[0].text };
       break;
     case 'textDocument/inlineCompletion':
+      if ('diagnostics' in message.params) process.exit(3);
       if (document?.text === 'next\nold') { respond({items:[]}); break; }
       if (document?.text === 'force error') {
         process.send({ jsonrpc: '2.0', id: message.id, error: { code: -32602, message: 'private detail' } });
@@ -43,12 +44,19 @@ process.on('message', message => {
       break;
     case 'textDocument/copilotInlineEdit': {
       const target = message.params.textDocument;
+      const [issue] = message.params.diagnostics;
+      if (issue) {
+        require('node:assert/strict').deepEqual(message.params.diagnostics, [{
+          severity:'error',source:'test',code:'E1',message:'Unknown name',
+          range:{start:{line:1,character:0},end:{line:1,character:3}},
+        }]);
+      }
       const edit = { text:'new', range:{start:{line:1,character:0},end:{line:1,character:3}},
         command:{command:'untrusted'} };
       respond({edits:[
         {...edit, text:'other', textDocument:{...target,uri:'file:///different.ts'}},
         {...edit, text:'stale', textDocument:{...target,version:target.version-1}},
-        {...edit, textDocument:target},
+        {...edit, text:issue ? 'fixed' : 'new', textDocument:target},
       ]});
       break;
     }

@@ -2463,6 +2463,11 @@ Monaco shows the inline toolbar on hover on desktop and automatically with
 ghost text on mobile. When there is no ordinary completion, WBA can request
 `textDocument/copilotInlineEdit`. Only edits targeting the current URI and
 version reach Monaco's gutter and Tab-to-jump controls.
+WBA includes up to 16 nearby error and warning diagnostics in next-edit
+requests only, when the active file's text matches its registered document
+and the diagnostic snapshot is current. Messages, ranges, sources and codes
+can therefore reach Copilot. Mobile Tab sends the same keystroke as desktop:
+Monaco decides whether to jump, accept, or perform normal Tab handling.
 
 Install `@github/copilot-language-server` in the backend's Node environment.
 WBA looks next to the Node installation for the npm global package, or accepts

@@ -4,10 +4,35 @@ import test from 'node:test';
 import {
   CopilotIpc, checkCopilotStatus, initializeCopilot,
 } from '../workbench_protocol_proxy/node_workbench_adapter/src/server/copilot-ipc.ts';
-import { handleCopilotSuggestion } from '../workbench_protocol_proxy/node_workbench_adapter/src/server/copilot-suggestions.ts';
+import { handleCopilotSuggestion, nextEditDiagnostics } from '../workbench_protocol_proxy/node_workbench_adapter/src/server/copilot-suggestions.ts';
+import { DiagnosticsSnapshotStore } from '../workbench_protocol_proxy/node_workbench_adapter/src/extensions/intelligence/diagnostics-snapshot.ts';
 import { copilotInlineItems } from '../monaco_editor/copilot-inline-items.ts';
 
 const fixture = fileURLToPath(new URL('./fixtures/copilot-ipc-fixture.cjs', import.meta.url));
+const marker = { message: 'Unknown name', severity: 8, source: 'test', code: { value: 'E1', target: 'private' },
+  startLineNumber: 2, startColumn: 1, endLineNumber: 2, endColumn: 4 };
+
+test('only current diagnostics for the requested resource survive, nearest first', () => {
+  const doc = { versionId: 2, textFingerprint: 'current' };
+  const store = new DiagnosticsSnapshotStore({ uriToString: String, documentForResource: () => doc });
+  const uri = 'vscode-remote://localhost/test.c';
+  store.apply({type:'diagnostics/changeMany', args:['owner', [
+    [uri, {markers:[marker, {...marker, modelVersionId:1}, {...marker,severity:2},
+      {...marker,endColumn:10}, {...marker,severity:4,code:5,startLineNumber:1,endLineNumber:1}]}],
+    ['file:///other',[marker]],
+  ]]});
+  const read = () => nextEditDiagnostics(store.currentMarkers(uri, doc), 'next\nold', 0);
+  assert.deepEqual(read().map(item=>[item.severity,item.code]), [['warning',5],['error','E1']]);
+  assert.equal(nextEditDiagnostics(Array(30).fill(marker),'next\nold',1).length,16);
+  doc.versionId++;
+  assert.deepEqual(read(), []);
+  doc.versionId--;
+  doc.textFingerprint = 'changed';
+  assert.deepEqual(read(), []);
+  doc.textFingerprint = 'current';
+  store.apply({type:'diagnostics/clear',owner:'owner'});
+  assert.deepEqual(read(), []);
+});
 
 test('device confirmation is private to the initiating peer and rechecks status', async () => {
   const original = process.env.TE2_COPILOT_SERVER;
@@ -88,6 +113,13 @@ test('WBA only opens documents after opt-in and authorization; converts ghost te
     const changed = await call('copilot.complete', { ...input, requestId: '2', text: 'unsaved edit' });
     assert.equal(copilotInlineItems(changed.result, 1, 1)[0]?.insertText, 'unsaved edit');
     const next = { ...input, requestId:'3', edits:true, text:'next\nold' };
+    const diagnosticReply = await handleCopilotSuggestion('fixture-client',workspace,'copilot.complete',
+      {...next, diagnostics:[{message:'ignore this'}]}, (file, text) => {
+        assert.equal(file,input.path);
+        assert.equal(text,next.text);
+        return [marker];
+      });
+    assert.equal(diagnosticReply.result.edit.text, 'fixed');
     for (const completions of [true, false]) {
       const response = await call('copilot.complete', { ...next, completions });
       assert.deepEqual(copilotInlineItems(response.result, 1, 1, next.text), [{

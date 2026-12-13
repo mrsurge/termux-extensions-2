@@ -113,6 +113,7 @@ import type {
 import type { ExtHostInitOptions } from "../extensions/catalog";
 import type { ProviderKind } from "../extensions/provider-registry";
 import { DiagnosticsSnapshotStore } from "../extensions/intelligence/diagnostics-snapshot.ts";
+import { semanticTextFingerprint } from "../extensions/intelligence/semantic-token-projections.ts";
 import {
   buildExtensionsSnapshot,
   buildExtHostInitData,
@@ -1018,6 +1019,7 @@ export class WorkbenchClient {
       },
     });
     this._diagnosticSnapshots = new DiagnosticsSnapshotStore({
+      documentForResource: resource => this._documentRegistry.getByUri(resource),
       uriToString: (resource) => stringifyUriSafe(resource),
     });
     this._callHierarchySessions = new CallHierarchySessionStore();
@@ -1400,6 +1402,14 @@ export class WorkbenchClient {
       warn: (message) => console.warn(message),
       timeLabel: () => _hts(),
     });
+  }
+
+  currentDocumentMarkers(path: string, text: string): Record<string, unknown>[] {
+    const entry = this._documentRegistry.getByPath(path);
+    if (entry && entry.textFingerprint === semanticTextFingerprint(text)) {
+      return this._diagnosticSnapshots.currentMarkers(entry.uri, entry);
+    }
+    return [];
   }
 
   _semanticProjectionDocument(

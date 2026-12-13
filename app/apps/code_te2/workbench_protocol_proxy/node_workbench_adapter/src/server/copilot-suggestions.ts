@@ -5,6 +5,47 @@ import { pathToFileURL } from 'node:url';
 import { CopilotIpc, checkCopilotStatus, initializeCopilot } from './copilot-ipc.ts';
 import { isUnknownArray } from '../protocol/value-types.ts';
 
+type MarkerSource = (path: string, text: string) => Record<string, unknown>[];
+interface DiagnosticPoint { line: number; character: number }
+interface NextEditDiagnostic {
+  range: { start: DiagnosticPoint; end: DiagnosticPoint };
+  message: string;
+  severity: 'error' | 'warning';
+  code?: number | string;
+  source?: string;
+}
+
+export function nextEditDiagnostics(markers: Record<string, unknown>[], text: string, cursorLine: number) {
+  if (!markers.length) return [];
+  const lines = text.split(/\r\n|\r|\n/);
+  function point(row: unknown, column: unknown) {
+    if (typeof row !== 'number' || !Number.isInteger(row)) return null;
+    const line = lines[row - 1];
+    if (line === undefined || typeof column !== 'number' || !Number.isInteger(column) ||
+        column < 1 || column > line.length + 1) return null;
+    return { line: row - 1, character: column - 1 };
+  }
+  const diagnostics: NextEditDiagnostic[] = [];
+  for (const marker of markers) {
+    if (marker.severity !== 8 && marker.severity !== 4) continue;
+    if (typeof marker.message !== 'string' || !marker.message.trim()) continue;
+    const start = point(marker.startLineNumber, marker.startColumn);
+    const end = point(marker.endLineNumber, marker.endColumn);
+    if (!start || !end || start.line > end.line || (start.line === end.line && start.character > end.character)) continue;
+    const raw = marker.code;
+    const code = raw && typeof raw === 'object' && 'value' in raw ? raw.value : raw;
+    diagnostics.push({
+      range: { start, end }, severity: marker.severity === 8 ? 'error' : 'warning',
+      message: marker.message.slice(0, 1024),
+      ...(typeof marker.source === 'string' ? { source: marker.source.slice(0, 128) } : {}),
+      ...(typeof code === 'string' ? { code: code.slice(0, 128) } :
+        typeof code === 'number' && Number.isSafeInteger(code) ? { code } : {}),
+    });
+  }
+  return diagnostics.sort((a, b) => Math.abs(a.range.start.line - cursorLine) -
+    Math.abs(b.range.start.line - cursorLine)).slice(0, 16);
+}
+
 class CopilotSession {
   readonly workspace: string;
   readonly peer: CopilotIpc;
@@ -93,6 +134,7 @@ function armIdle(key: string, session: CopilotSession): void {
 
 export async function handleCopilotSuggestion(
   key: string, workspace: string | null, method: string, params: Record<string, unknown>,
+  markers?: MarkerSource,
 ): Promise<Record<string, unknown>> {
   let session = sessions.get(key);
   if (method === 'copilot.disable' || (session && session.workspace !== workspace)) {
@@ -191,7 +233,8 @@ export async function handleCopilotSuggestion(
           (result && typeof result === 'object' && 'items' in result && isUnknownArray(result.items) && result.items.length)) {
         return { result };
       }
-      const next = await session.peer.request('textDocument/copilotInlineEdit', position, abort.signal, 4000);
+      const diagnostics = markers ? nextEditDiagnostics(markers(file, text), text, line) : [];
+      const next = await session.peer.request('textDocument/copilotInlineEdit', { ...position, diagnostics }, abort.signal, 4000);
       if (next && typeof next === 'object' && 'edits' in next && isUnknownArray(next.edits)) {
         for (const edit of next.edits) {
           if (!edit || typeof edit !== 'object' || !('textDocument' in edit) ||

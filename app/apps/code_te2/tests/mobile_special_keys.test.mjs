@@ -481,6 +481,30 @@ test("repeats a captured pointer hold and cancels it deterministically", async (
   dispose();
 });
 
+test("mobile Tab reaches Monaco as the same unmodified Tab chord for jump, accept and indent", async () => {
+  const { bindMobileEditorSpecialKeys } = await importMobileSpecialKeyRuntime();
+  const fixture = createEditorFixture("Mozilla/5.0 (Linux; Android 16) Chrome/151 Mobile");
+  const prior = globalThis.window;
+  globalThis.window = fixture.win;
+  const binding = bindMobileEditorSpecialKeys(fixture.editor, fixture.win);
+  try {
+    const { StandardKeyboardEvent } = await importTypeScript("../../static/vendor/monaco-editor-core/esm/vs/base/browser/keyboardEvent.js");
+    const chords = [];
+    fixture.input.addEventListener("keydown", event => {
+      chords.push(new StandardKeyboardEvent(event).equals(2)); // Monaco KeyCode.Tab
+      event.preventDefault();
+    });
+    fixture.input.focus();
+    const tab = findButton(fixture.appRoot, "Tab");
+    for (let i = 1; i <= 3; ++i) pointerTap(fixture.win, tab, i);
+    assert.deepEqual(chords, [true, true, true]);
+    assert.equal(fixture.win.document.activeElement, fixture.input);
+  } finally {
+    binding.dispose();
+    globalThis.window = prior;
+  }
+});
+
 test("dispatches editor keys without moving focus", async () => {
   const { dispatchMobileEditorKey } = await importTypeScript(
     "monaco_editor/editor_mobile_special_keys_utils.ts",
