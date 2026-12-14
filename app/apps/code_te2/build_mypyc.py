@@ -17,6 +17,8 @@ if str(REPO) not in sys.path:
 from app.te2_paths import resolve_te2_paths
 from framework.bootstrap.compiler_cache_preflight import ccache_health
 
+DEFAULT_GROUPS = "eight"
+
 
 class BuildArguments(argparse.Namespace):
     jobs: int
@@ -30,14 +32,13 @@ class BuildArguments(argparse.Namespace):
 
 def build_commands(
     *, repo: Path, python: str, cache_home: Path, compiler_cache: Path,
-    name: str, activate: bool, groups: str = "single",
+    name: str, activate: bool, groups: str = DEFAULT_GROUPS,
 ) -> tuple[Path, list[list[str]]]:
     snapshot = cache_home / "code_te2" / "build" / "mypyc-snapshots" / name
     helper = str(repo / "scripts" / "probe_code_te2_mypyc.py")
     commands = [[python, "-B", helper, "build", "--cache-dir", str(compiler_cache),
                  "--output", str(snapshot), "--fingerprinted"]]
-    if groups != "single":
-        commands[0].extend(["--groups", groups])
+    commands[0].extend(["--groups", groups])
     if activate:
         commands[0].extend(['--activate-link', str(repo / '.codex-scratch/mypyc-active'), '--retain-activated'])
     return snapshot, commands
@@ -45,8 +46,8 @@ def build_commands(
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--groups", choices=("single", "eight"), default="single",
-                        help="Opt in to eight named compilation groups instead of one shared implementation")
+    parser.add_argument("--groups", choices=("single", "eight"), default=DEFAULT_GROUPS,
+                        help="Editable compilation layout (default: %(default)s)")
     parser.add_argument("--jobs", type=int, default=int(os.environ.get("MAX_JOBS", "1")),
                         help="Maximum concurrent C compilations within an extension (default: MAX_JOBS or 1)")
     parser.add_argument("--cache-dir", type=Path,

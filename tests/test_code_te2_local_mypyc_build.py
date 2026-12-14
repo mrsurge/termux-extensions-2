@@ -40,13 +40,14 @@ def test_no_activate_has_no_activation_command() -> None:
     _, commands = build_commands(repo=Path('/checkout'), python='/python', cache_home=Path('/cache'),
         compiler_cache=Path('/compiler'), name='unique', activate=False)
     assert len(commands) == 1
-    assert '--groups' not in commands[0]
-
-
-def test_eight_group_prototype_is_explicit() -> None:
-    _, commands = build_commands(repo=Path('/checkout'), python='/python', cache_home=Path('/cache'),
-        compiler_cache=Path('/compiler'), name='unique', activate=False, groups='eight')
     assert commands[0][commands[0].index('--groups') + 1] == 'eight'
+    assert '--activate-link' not in commands[0]
+
+
+def test_single_group_override() -> None:
+    _, commands = build_commands(repo=Path('/checkout'), python='/python', cache_home=Path('/cache'),
+        compiler_cache=Path('/compiler'), name='unique', activate=False, groups='single')
+    assert commands[0][commands[0].index('--groups') + 1] == 'single'
     assert '--activate-link' not in commands[0]
 
 
@@ -64,6 +65,7 @@ def test_failed_build_never_activates(monkeypatch: pytest.MonkeyPatch) -> None:
         build_mypyc.main()
     assert len(calls) == 1
     assert 'build' in calls[0]
+    assert calls[0][calls[0].index('--groups') + 1] == 'eight'
 
 
 def test_print_commands_never_runs_build(monkeypatch: pytest.MonkeyPatch) -> None:
