@@ -7,16 +7,15 @@
   <style>
     :root { color-scheme: dark; font: 1rem system-ui; background: #131520; color: #e5e7eb; }
     main { max-width: 36rem; margin: 2rem auto; padding: 1rem; }
-    button, input { font: inherit; margin-block: .5rem; }
-    button { padding: .45rem .7rem; }
+    main button { font: inherit; margin-block: .5rem; padding: .45rem .7rem; }
     output { display: block; white-space: pre-wrap; overflow-wrap: anywhere; }
   </style>
 </head>
 <body>
 <main aria-labelledby="heading">
   <h1 id="heading">Install App</h1>
-  <p>Choose an app ZIP from this device to install on <strong id="server"></strong>. Only install packages you trust. Installation does not launch the app.</p>
-  <label>App ZIP <input id="file" type="file" accept=".zip,application/zip"></label>
+  <p>Choose an app ZIP on the selected TE2 host (<strong id="server"></strong>). Only install packages you trust. Installation does not launch the app.</p>
+  <button id="file" type="button">Choose app ZIP…</button>
   <output id="status" aria-live="polite"></output>
   <button id="install" type="button" disabled>Install</button>
   <button id="open" type="button" hidden>Open App</button>
@@ -33,19 +32,29 @@
     if (!response.ok || !result?.ok) throw new Error(result?.error || `HTTP ${response.status}`);
     return result.data;
   }
-  file.addEventListener('change', async () => {
+  const packageType = 'application/vnd.te2.zip-path';
+  file.addEventListener('click', async () => {
+    if (busy || file.disabled) return;
+    file.disabled = true;
+    let chosen;
+    try {
+      await import('/static/js/file_picker.js');
+      chosen = (await window.teFilePicker.openFile({ title: 'Choose app ZIP', startPath: '~' })).path;
+    } catch (error) {
+      if (error.message !== 'cancelled') status.textContent = error.message;
+      return;
+    } finally { file.disabled = false; }
     pending?.abort();
     const request = pending = new AbortController();
-    const chosen = file.files[0];
     confirmed = null;
     install.disabled = true;
     open.hidden = true;
     if (!chosen) { status.textContent = ''; return; }
-    if (chosen.size > 32 * 1024 * 1024) { status.textContent = 'ZIP exceeds 32 MiB.'; return; }
+    if (!/\.zip$/i.test(chosen)) { status.textContent = 'Choose a ZIP file.'; return; }
     status.textContent = 'Checking package…';
     try {
       const info = await post('/api/apps/install/preview', {
-        body: chosen, headers: { 'Content-Type': 'application/zip' }, signal: request.signal,
+        body: chosen, headers: { 'Content-Type': packageType }, signal: request.signal,
       });
       if (request.signal.aborted) return;
       confirmed = { chosen, info };
@@ -59,7 +68,7 @@
     status.textContent = 'Installing…';
     try {
       const data = await post('/api/apps/install', {
-        body: confirmed.chosen, headers: { 'Content-Type': 'application/zip', 'X-TE2-Package-SHA256': confirmed.info.sha256 },
+        body: confirmed.chosen, headers: { 'Content-Type': packageType, 'X-TE2-Package-SHA256': confirmed.info.sha256 },
       });
       installed = data.id;
       confirmed = null;

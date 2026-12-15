@@ -322,6 +322,7 @@ class DesktopElectronRuntimeTests(unittest.TestCase):
             names,
         )
         self.assertIn("app/static/js/te_dialog.mjs", names)
+        self.assertIn("app/static/js/te_app_install.mjs", names)
         self.assertIn("app/static/js/te_modal_surface_portal.mjs", names)
         self.assertIn("app/apps/code_te2/src/rpc/value-types.ts", names)
         self.assertFalse(any("node_modules" in name for name in names))

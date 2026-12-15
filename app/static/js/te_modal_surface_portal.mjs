@@ -26,6 +26,12 @@ function mirrorDocumentStyles(sourceDocument, targetDocument) {
     targetDocument.head.appendChild(copy);
   }
 
+  installSurfaceWindowStyle(targetDocument);
+  copyElementState(sourceDocument.documentElement, targetDocument.documentElement);
+  copyElementState(sourceDocument.body, targetDocument.body);
+}
+
+export function installSurfaceWindowStyle(targetDocument) {
   const portalStyle = targetDocument.createElement("style");
   portalStyle.dataset.teModalSurfaceMirror = "true";
   portalStyle.dataset.teModalSurfacePortal = "true";
@@ -138,8 +144,6 @@ function mirrorDocumentStyles(sourceDocument, targetDocument) {
   `;
   targetDocument.head.appendChild(portalStyle);
 
-  copyElementState(sourceDocument.documentElement, targetDocument.documentElement);
-  copyElementState(sourceDocument.body, targetDocument.body);
 }
 
 export function createSurfacePortalPresenter(

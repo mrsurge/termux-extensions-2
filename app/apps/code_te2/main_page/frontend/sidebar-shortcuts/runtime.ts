@@ -1919,7 +1919,14 @@ export function initSidebarShortcuts(
     const nativeEntry = _electronNativeSurfaceMap.get(sc.key);
     if (nativeEntry) {
       nativeEntry.placeholder.classList.remove("is-active");
-      void _placeElectronNativeSurface(sc, nativeEntry, false);
+      nativeEntry.placeholder.hidden = true;
+      _presentationRegistrations.delete(nativeEntry.presentationId);
+      _qualifiedPresentations.delete(nativeEntry.presentationId);
+      void _placeElectronNativeSurface(sc, nativeEntry, false).then(() => {
+        if (!nativeEntry.placeholder.hidden || _electronNativeSurfaceMap.get(sc.key) !== nativeEntry) return;
+        nativeEntry.placeholder.remove();
+        _electronNativeSurfaceMap.delete(sc.key);
+      });
     }
     const presentationId = _detachedPresentationIds.get(hostId);
     _detachedPresentationIds.delete(hostId);
@@ -2048,7 +2055,7 @@ export function initSidebarShortcuts(
       _publishPresentationIdentity(key.slice("dock:".length), entry.presentationId);
     });
     _electronNativeSurfaceMap.forEach((entry, key) => {
-      if (!key.startsWith("dock:")) return;
+      if (entry.placeholder.hidden || !key.startsWith("dock:")) return;
       _publishPresentationIdentity(key.slice("dock:".length), entry.presentationId);
     });
     _detachedPresentationIds.forEach((presentationId, hostId) => {
@@ -4269,6 +4276,8 @@ export function initSidebarShortcuts(
 
     _electronNativeSurfaceMap.forEach((entry, key) => {
       if (desiredKeys.has(key) && persistentKeys.has(key)) return;
+      // Hide needs the map identity until its queued IPC has drained.
+      if (entry.placeholder.hidden && entry.place.pending) return;
       try {
         entry.placeholder.remove();
       } catch (_) {}
@@ -4306,6 +4315,10 @@ export function initSidebarShortcuts(
               nativeEntry.presentationId,
             );
           }
+        }
+        if (nativeEntry.placeholder.hidden) {
+          nativeEntry.placeholder.hidden = false;
+          _publishPresentationIdentity(_normStr(sc.host_id), nativeEntry.presentationId);
         }
         nativeEntry.version = shortcutVersion(sc.version);
         if (detachedKeys.has(sc.key)) {

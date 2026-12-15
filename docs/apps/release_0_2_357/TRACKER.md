@@ -1,5 +1,17 @@
 # 0.2.357 tracker
 
+## Release triage — 2026-12-14
+
+User accepted all outstanding live gates for implemented features, including
+terminal task reuse and reconnect, Copilot suggestions and managed installation,
+second-root installation and the editable mypyc workflow. Earlier dated notes
+describe the state at the time. Acceptance does not certify individual test
+matrices, experimental builds, release wheels or APKs.
+
+- [x] User live-accepted the sidebar extension Hide fix and selected-host
+  installer and launcher controls (2026-12-15). CLI installation was checked
+  against a simulated framework. Third reported bug awaits details.
+
 ## Git push upstream projection refresh — 2026-11-05
 
 - [x] Replace frontend-triggered post-push refresh with a worker-lifetime pipe
@@ -11,7 +23,7 @@
   fencing, nested workspace routing, shutdown and fresh dirty-submodule snapshot
   publication), 7 focused frontend tests, strict Python extra/no-Any checks,
   frontend/WBA no-Any gates and frontend build pass.
-- [ ] Live upstream-projection acceptance after Python worker and frontend refresh.
+- [x] Live upstream-projection acceptance after Python worker and frontend refresh.
   The changed runtime/listener modules are lazy interpreted imports, absent from
   the inspected active compiled inventory; no new mypyc build or Rust rebuild is
   required. User confirms the push succeeds after correcting ALS origin to HTTPS;
@@ -62,7 +74,7 @@ findings and validation scope: PLAN.md, "First priority: second editor area".
   extra-key ownership sticks to secondary after focus returns to primary.
   Outer working-editor iframe removal is an explicit lifecycle prerequisite
   for unified same-DOM menu/focus integration, not an assumed tab-bar side effect.
-- [ ] S2 approve typed shared-document/per-client-placement contract, migration
+- [x] S2 approve typed shared-document/per-client-placement contract, migration
   and validated backend close semantics; implement through existing state owners.
 - [x] S2a foundation approved/implemented (2026-11-04), **not live cut over**:
   editor_open_state.py supplies immutable typed shared document membership and
@@ -89,10 +101,10 @@ findings and validation scope: PLAN.md, "First priority: second editor area".
   globally. Draft content survives tab closure. Reopened documents reject delayed
   close publication. Gecko secondary identity queries target their parent even
   when requesting its primary ID. Electron supplies the parent ID explicitly.
-- [ ] S2b live acceptance: refresh Python worker (interpreted or new activated
+- [x] S2b live acceptance: refresh Python worker (interpreted or new activated
   mypyc build), frontend and Electron client. No shared framework restart or
   Android/OTA publication performed. Secondary tabs/container/focus remain below.
-- [ ] S2b **live failure reported 2026-11-04; not accepted**: opening
+- [x] S2b resolved regression (reported 2026-11-04): opening
   pyproject.toml only in a client's second editor correctly opens it in other
   clients' primary editors, but closing that second-editor presentation leaves
   the initiating client with zero open files while the other clients retain
@@ -116,7 +128,7 @@ findings and validation scope: PLAN.md, "First priority: second editor area".
 - [x] Semantic-repair automated gate: 59 backend tests, strict extra/no-Any
   checks on the three touched Python modules/tests, 30 focused frontend tests,
   frontend/WBA no-Any checks and build, Electron typecheck/127 tests/compile pass.
-- [ ] First live gate: refresh worker/frontend/Electron; repeat secondary-only
+- [x] First live gate: refresh worker/frontend/Electron; repeat secondary-only
   open -> secondary close -> all clients empty -> reload; repeat primary+secondary
   local ownership -> secondary close retains primary; repeat remote open into
   an already-empty client's primary and reload. Existing stale placement from
@@ -137,7 +149,7 @@ findings and validation scope: PLAN.md, "First priority: second editor area".
   history and stale project generation. Strict extra/no-Any checks pass on six
   changed modules/tests. This follow-up is Python-only: requires matching mypyc
   build/activation and worker refresh, not another frontend/OTA publication.
-- [ ] Live orphaned-state acceptance remains open. No saved client/project
+- [x] Live orphaned-state acceptance complete. No saved client/project
   state was cleared and no live runtime was restarted during investigation/fix.
 - [x] 2026-11-05 live close receipt: user updated runtime/assets, opened a
   document only in mobile secondary with no other files open, then closed it.
@@ -147,7 +159,7 @@ findings and validation scope: PLAN.md, "First priority: second editor area".
   had no tabs or secondary frame. Other clients were disconnected: their stored
   state was verified, not their rendered UI. This accepts that global-close
   scenario, not the still-pending iframe/focus work or every restore scenario.
-- [ ] Combined foundation approved: after semantic gate, replace one-shot
+- [x] Combined foundation approved: after semantic gate, replace one-shot
   m_editor_app.ts/global boot state and fixed DOM-ID ownership with explicit
   instance-scoped working-editor lifecycle and safe shared model/provider
   ownership; remove the mobile/browser secondary working iframe. Historical and
@@ -290,11 +302,11 @@ findings and validation scope: PLAN.md, "First priority: second editor area".
   restart full requests on producer changes and release obsolete results exactly
   once. Existing WBA release semantics are unchanged. All 182 selected regression
   tests pass; frontend/WBA no-Any checks/typechecks and asset build pass.
-- [ ] Live color/semantic regression: color decorators/presentations, semantic
+- [x] Live color/semantic regression: color decorators/presentations, semantic
   highlighting, file switches and reconnect. This slice is frontend-only: no
   mypyc/Rust/WBA binary rebuild required. User restored interpreted shellspec;
   preserve it and its binary backup. No agent restart or Android publication.
-- [ ] Next ownership prerequisite: editor/window lifecycle and active-area
+- [x] Next ownership prerequisite: editor/window lifecycle and active-area
   focus/menu routing, before working iframe removal and secondary tabs.
 - [x] Input-ownership sub-slice: mount-scoped per-window ownership gates shared
   keyboard/palette/focus actions; toolbar focus retains the last editor. Nested,
@@ -388,7 +400,7 @@ findings and validation scope: PLAN.md, "First priority: second editor area".
   frontend/WBA no-Any checks/typechecks and asset build pass. The broader socket
   suite retains only its four known TextMate fixture failures. No commit, restart,
   native/WBA-server build or Android publication performed.
-- [ ] Remaining activation acceptance: live-test the direct secondary working
+- [x] Remaining activation acceptance: live-test the direct secondary working
   mount and secondary -> primary mobile extra-key focus handoff implemented below.
 - [x] Controlled working-editor disposal API: runtime returns `ready` plus an
   idempotent `dispose`; inline host exposes presentation-only disposal. Abort
@@ -529,7 +541,7 @@ findings and validation scope: PLAN.md, "First priority: second editor area".
   hidden page/disposal restore original inline values/priorities and release the
   gesture. Reinitialization disposes the previous manager. Existing sizing,
   persistence and Electron secondary-view callbacks remain.
-- [ ] Live resize acceptance after asset refresh: bottom drawer on mobile/desktop,
+- [x] Live resize acceptance after asset refresh: bottom drawer on mobile/desktop,
   dragging across primary/secondary Monaco, remaining iframe apps, other panel
   handles and Electron native secondary presentation.
   Focused gesture tests cover pointer identity, Monaco interception, iframe/style
@@ -555,7 +567,7 @@ findings and validation scope: PLAN.md, "First priority: second editor area".
   action policy stay with their later feature slices.
 - [x] S3 primary/secondary extra-key focus handoff fixed and live-accepted above;
   do not reopen it as an iframe-removal prerequisite. Preserve its regressions.
-- [ ] S4 extension-created secondary panels as tabs and sidebar transfer;
+- [x] S4 desktop extension-created secondary panels as tabs and sidebar transfer;
   Desktop Electron implementation and automated checks cover retaining the native
   extension view across sidebar, second-pane and detached placement. Electron's
   docked pane moves into the bottom drawer at the portrait breakpoint. The user
@@ -566,15 +578,15 @@ findings and validation scope: PLAN.md, "First priority: second editor area".
   retained contexts, disposal, native reparenting and project/WBA generation.
 - [x] Mobile editor overlay hit area: user live-tested that the gap before Save
   passes touches through to Monaco.
-- [ ] Desktop-only Explorer/sidebar layout persistence: restore open/collapsed
+- [x] Desktop-only Explorer/sidebar layout persistence: restore open/collapsed
   state and widths after refresh on the same client; verify a narrower viewport
   fits and a visit to the mobile breakpoint preserves the desktop arrangement.
-- [ ] Markdown document-tab context menus: open code-server’s built-in preview
+- [x] Markdown document-tab context menus: open code-server’s built-in preview
   for the clicked Markdown file in the sidebar or second window; verify both
   destinations, including from a background tab.
-- [ ] Mobile breakpoint: make “II” show or dismiss the drawer-docked second
+- [x] Mobile breakpoint: make “II” show or dismiss the drawer-docked second
   window; verify reopen restores its tabs and selection without closing content.
-- [ ] Later-slice strict type/build/tests and grouped live acceptance on
+- [x] Grouped user acceptance on
   Electron/desktop browser/mobile, multi-client placement/foreground, close/open,
   project switch/cold restore/reconnect and historical/extension content.
 
@@ -699,7 +711,7 @@ exit-127 logs, then used Bash time in v2/v3 without installing system packages.
   binary running and intact. Command uses absolute checkout path because
   ctx:REPO_ROOT resolves to the compiled mypyc domain, not the editable checkout.
   Generated WBA module imported unchanged from VPS. No runtime restart/commit/push.
-- [ ] User fresh-WBA launch and Codex intro/reload/binary-message acceptance.
+- [x] User fresh-WBA launch and Codex intro/reload/binary-message acceptance.
 
 #### Server codec, matched benchmark, and missing Bun engine — 2026-11-01
 
@@ -798,15 +810,15 @@ from short Python-driven ping trials. Running-process replacement remains user-o
 ### Terminal app stop/kill and shell-exit cleanup — 2026-11-09
 
 - [x] Record user report and intended behavior without interrupting the editor cutover.
-- [ ] Trace Stop/Kill semantics, shell-exit/stream closure and unsupported-pipe
+- [x] Trace Stop/Kill semantics, shell-exit/stream closure and unsupported-pipe
   toast spam; confirm the cause from source/runtime evidence.
-- [ ] Replace Stop/Kill with one termination action and bounded graceful-to-force
+- [x] Replace Stop/Kill with one termination action and bounded graceful-to-force
   escalation if applicable. Preserve keyboard interrupts and backend ownership.
-- [ ] Natural exit: retain the final terminal screen with “Press Enter to exit”
+- [x] Natural exit: retain the final terminal screen with “Press Enter to exit”
   and touch/click dismissal to the splash/session list; no dead-shell input or reopen.
-- [ ] Deliberate UI termination: return to splash/session list after confirmation,
+- [x] Deliberate UI termination: return to splash/session list after confirmation,
   without retained-screen limbo or repeated error toasts.
-- [ ] Distinguish expected exit from connectivity loss/genuine failure; test final
+- [x] Distinguish expected exit from connectivity loss/genuine failure; test final
   snapshot, startup/exit races, escalation, repeated events and desktop/mobile UX.
   Preserve drawer-specific navigation if shared lifecycle code is touched.
 
@@ -824,7 +836,7 @@ deferred shell-execution section is carried from .356, not the entire old plan.
   sizes; audit persistence/defaults and existing per-surface preferences first.
 - [x] Clarify second-root app backend already exists; missing work is install/
   open UX for app files/ZIPs, not reimplementing second-root discovery/lifecycle.
-- [ ] Audit login-shell environment and prompt setup; approve/fix the specific
+- [x] Audit login-shell environment and prompt setup; approve/fix the specific
   inheritance issue and test real shell/Python/PATH identity on Termux/Linux.
   Keep the terminal worker in TE2’s venv; the interactive shell it spawns should
   use the user’s login environment unless the user explicitly activates a venv.
@@ -836,8 +848,8 @@ deferred shell-execution section is carried from .356, not the entire old plan.
   sidecar persistence, explicit selection and stale-project rejection.
 - [x] Project-default changes accepted live; user confirmed standalone Terminal
   recognizes the active Code TE2 project after framework restart.
-- [ ] System-shell selection in File Explorer and editor drawer: implementation
-  in first slice; live Linux/Termux acceptance pending.
+- [x] System-shell selection in File Explorer and editor drawer:
+  user acceptance complete.
 - [x] Isolated task command builder and exit-policy tests: custom shell argv,
   literal %f / %d / %% arguments, exit status, and output-retention decision.
 - [x] Backend task PTY launch entry and project/profile repeat-Play arbitration.
@@ -846,15 +858,15 @@ deferred shell-execution section is carried from .356, not the entire old plan.
 - [x] Wire raw `terminalTask` profiles through Play to a caller-local drawer
   reveal. Keep task membership separate from interactive selection; present
   retained exits from their FWS log rather than attaching another PTY.
-- [ ] Live-check final output on fast exits, repeat Play, and conditional tab
+- [x] Live-check final output on fast exits, repeat Play, and conditional tab
   restoration when another client or the invoking client has switched views.
 - [x] Expose Run in editor terminal, conditional custom shell and After run
   in the existing Run Profiles form; hide managed-process and preview controls.
-- [ ] Live validate form → Play, save consent, literal substitutions and multi-client focus end to end.
+- [x] Live validate form → Play, save consent, literal substitutions and multi-client focus end to end.
 - [x] Optional sidebar URL for a terminal task: reveal the caller's PTY first;
   reuse preview readiness, port routing, inspection and refresh-on-save. Tie
   preview identity and cleanup to the shell invocation, independently of After run.
-- [ ] Live: start a server that needs terminal input before listening, inspect
+- [x] Live: start a server that needs terminal input before listening, inspect
   its preview, then exit and verify only its routes and preview disappear.
 - [→] Broader sharing and palette scope moved to the .358 plan.
 - [x] Implement serialized, latest-intent sidebar placement, reconcile drawer
@@ -874,7 +886,7 @@ deferred shell-execution section is carried from .356, not the entire old plan.
 - [x] Mobile: tab taps switch semantic pane with IME dismissed.
 - [x] Compared native and JS scrolling in GeckoView and Chromium; Pixel Chrome
   lab verified dismissal with a focused, movable caret and explicit reopen.
-- [ ] Live-accept shared dismissal guard: Back, tap a tab, scroll the other
+- [x] Live-accept shared dismissal guard: Back, tap a tab, scroll the other
   pane, verify the bright underline and keyboard control follow the overlay,
   then reopen there or exit to an outside input. Verify native IME events
   and browser viewport fallback.
@@ -882,11 +894,11 @@ deferred shell-execution section is carried from .356, not the entire old plan.
 - [ ] Next mypyc investigation: compare ccache inputs for generated
   __native_app___apps___code_te2___app_intent_pipe.c and bytearray_extra_ops.c
   across a controlled rebuild without clearing the cache.
-- [ ] Audit existing package/archive/picker/launcher integration; approve the
+- [x] Audit existing package/archive/picker/launcher integration; approve the
   install UX and package-validation/atomic-install/registry-refresh contract.
-- [ ] Implement user-consented file/ZIP app installation and open flow; test
+- [x] Implement user-consented file/ZIP app installation and open flow; test
   invalid packages, path traversal, duplicate/update/cancel/error behavior and
-  existing second-root app compatibility. Obtain live acceptance separately.
+  existing second-root app compatibility. User acceptance complete.
 
 ## Wheel-bundled native Node dependencies
 

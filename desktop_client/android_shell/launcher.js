@@ -1,16 +1,14 @@
+import { bindAppInstall } from "../te_app_install.mjs";
 import { desktopShellHost } from "./host.js";
 import { launcherExtensions } from "./extensions/registry.js";
 
 const root = document.querySelector("#launcher-root");
 const refreshButton = document.querySelector("#refresh-apps");
-const installButton = document.querySelector("#install-app");
-
-installButton?.addEventListener("click", async () => {
-  try {
-    desktopShellHost.navigate(await desktopShellHost.appInstallerUrl());
-  } catch (error) {
-    desktopShellHost.toast(error?.message || "Could not open the app installer");
-  }
+bindAppInstall({
+  pick: desktopShellHost.pickAppZip,
+  install: desktopShellHost.installAppZip,
+  toast: desktopShellHost.toast,
+  refresh: () => extensionInstances.get("apps")?.refresh?.(),
 });
 
 const extensionInstances = new Map(launcherExtensions.map((extension) => {

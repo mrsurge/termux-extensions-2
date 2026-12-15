@@ -616,6 +616,20 @@ source of truth.
 
 ## App Model
 
+Install a trusted local ZIP on a running TE2 framework:
+
+```sh
+te2 app install ./my-app.zip
+te2 app install ./my-app.zip --framework-url http://server:8089
+```
+
+The CLI uploads the archive for preview before asking for confirmation. Use
+`--yes` to skip that prompt. Unlike the CLI, the launcher picks files on the
+selected server. Both check the preview digest before installing and neither
+starts the app. To uninstall, close the app, then right-click or long-press
+its launcher card and confirm Uninstall. TE2 moves the folder to
+`_uninstalled/` under the user app root, including any files you added there.
+
 Built-in and user-local apps share the same manifest model. An app may provide
 frontend assets, an app-worker shellspec, backend routes, semantic readiness,
 sidebar state, and proxy-wrapper configuration.

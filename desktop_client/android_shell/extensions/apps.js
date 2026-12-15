@@ -1,4 +1,6 @@
 // in `android_shell/extensions/`
+import { addAppActions } from "../../te_app_install.mjs";
+
 function setFrameworkStatus(online, frameworkBaseUrl, error = "") {
   const status = document.querySelector("#framework-status");
   if (!status) return;
@@ -21,6 +23,7 @@ let activeCardMenu = null;
 function closeActiveCardMenu() {
   if (!activeCardMenu) return;
   activeCardMenu.dataset.open = "false";
+  activeCardMenu.firstElementChild.dispatchEvent(new Event("reset-actions"));
   activeCardMenu = null;
 }
 
@@ -30,6 +33,7 @@ function clampMenuOffset(value, min, max) {
 }
 
 function renderApps(root, host, payload) {
+  if (activeCardMenu && payload?.online && activeCardMenu.dataset.origin === payload.frameworkBaseUrl) return;
   const apps = Array.isArray(payload?.apps) ? payload.apps : [];
   setFrameworkStatus(
     !!payload?.online,
@@ -90,7 +94,7 @@ function renderApps(root, host, payload) {
     });
 
     card.appendChild(launch);
-    if (app.running && !app.local) {
+    if (!app.local) {
       let longPressTimer = 0;
       let suppressClickUntil = 0;
       let pointerId = null;
@@ -100,6 +104,7 @@ function renderApps(root, host, payload) {
       const menuGroup = document.createElement("div");
       menuGroup.className = "app-card-menu-group";
       menuGroup.dataset.open = "false";
+      menuGroup.dataset.origin = payload.frameworkBaseUrl || "";
 
       const menu = document.createElement("div");
       menu.className = "app-card-menu";
@@ -128,12 +133,12 @@ function renderApps(root, host, payload) {
           ? event.clientY - rect.top
           : 18;
         closeActiveCardMenu();
-        menu.style.left = `${clampMenuOffset(localX, 8, rect.width - 116)}px`;
-        menu.style.top = `${clampMenuOffset(localY, 8, rect.height - 44)}px`;
         menuGroup.dataset.open = "true";
+        menu.style.left = `${clampMenuOffset(rect.left + localX, 4, window.innerWidth - menu.offsetWidth - 4)}px`;
+        menu.style.top = `${clampMenuOffset(rect.top + localY, 4, window.innerHeight - menu.offsetHeight - 4)}px`;
         activeCardMenu = menuGroup;
         suppressClickUntil = Date.now() + 900;
-        closeButton.focus({ preventScroll: true });
+        menu.firstElementChild.focus({ preventScroll: true });
       };
 
       closeButton.addEventListener("click", async (event) => {
@@ -152,7 +157,7 @@ function renderApps(root, host, payload) {
 
       card.addEventListener("contextmenu", openCardMenu);
       card.addEventListener("pointerdown", (event) => {
-        if (event.pointerType !== "touch") return;
+        if (event.pointerType !== "touch" || menu.contains(event.target)) return;
         pointerId = event.pointerId;
         startX = event.clientX;
         startY = event.clientY;
@@ -183,7 +188,8 @@ function renderApps(root, host, payload) {
         suppressClickUntil = 0;
       }, { capture: true });
 
-      menu.appendChild(closeButton);
+      addAppActions({ app, host, icon, menu, close: closeActiveCardMenu, refresh, origin: payload.frameworkBaseUrl });
+      if (app.running) menu.appendChild(closeButton);
       menuGroup.appendChild(menu);
       card.appendChild(menuGroup);
     }

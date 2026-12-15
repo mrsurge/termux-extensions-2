@@ -149,6 +149,11 @@ let desktopExitRequested = false;
 let localFrameworkConfig: LocalFrameworkConfigView;
 let electronClientIdentities: ElectronDesktopIdentities;
 const surfaceWindows = new Set<BrowserWindow>();
+const appWindows = new Set<BrowserWindow>();
+
+function closeAppWindows(): void {
+  for (const child of appWindows) if (!child.isDestroyed()) child.destroy();
+}
 const trustedFrameworkContents = new Set<WebContents>();
 const assets = new DesktopAssetManager();
 
@@ -198,13 +203,14 @@ async function localShellResponse(request: Request): Promise<Response> {
   }
 }
 
-async function frameworkRequest(params: FrameworkRequestParams): Promise<unknown> {
+async function frameworkRequest(params: FrameworkRequestParams, zip?: {path: string; sha256?: string}, uninstall = false): Promise<unknown> {
   const method = String(params.method || "GET").toUpperCase();
   const path = String(params.path || "");
   if (method !== "GET" && method !== "POST") {
     throw new Error("Unsupported framework request method");
   }
-  if (!FRAMEWORK_ROUTE.test(path)) {
+  const allowed = uninstall ? /^\/api\/apps\/[A-Za-z0-9._-]+\/uninstall$/.test(path) : FRAMEWORK_ROUTE.test(path);
+  if (zip ? path !== (zip.sha256 ? "/api/apps/install" : "/api/apps/install/preview") : !allowed) {
     throw new Error("Unsupported framework request path");
   }
 
@@ -213,8 +219,14 @@ async function frameworkRequest(params: FrameworkRequestParams): Promise<unknown
     method,
     headers,
     signal: AbortSignal.timeout(FRAMEWORK_REQUEST_TIMEOUT_MS),
+    redirect: "error",
   };
-  if (method === "POST") {
+  if (zip) {
+    headers["Content-Type"] = "application/vnd.te2.zip-path";
+    if (zip.sha256) headers["X-TE2-Package-SHA256"] = zip.sha256;
+    init.body = zip.path;
+    init.redirect = "error";
+  } else if (method === "POST") {
     headers["Content-Type"] = "application/json";
     init.body = params.body === undefined || params.body === null
       ? ""
@@ -894,37 +906,14 @@ function createAppView(): WebContentsView {
       if (!window.isDestroyed()) window.close();
       return;
     }
-    surfaceWindows.add(window);
-    window.setMenu(null);
-    void installChromiumScrollbars(window.webContents, "modal");
-    installContextMenu(window.webContents);
-    installCloseOnFocusHandoff(window, app, () => {
-      if (surfaceWindows.has(window) && !window.isDestroyed()) window.close();
-    });
-    window.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
-    window.webContents.on("will-navigate", (event) => event.preventDefault());
-    window.on("closed", () => surfaceWindows.delete(window));
+    registerModalSurface(window);
   });
   view.webContents.setWindowOpenHandler(({ url, frameName }) => {
     if (url === "about:blank" && frameName === "te2-modal-surface") {
-      const [mainWidth, mainHeight] = mainWindow?.getContentSize() || [1000, 760];
       return {
         action: "allow",
         outlivesOpener: false,
-        overrideBrowserWindowOptions: {
-          parent: mainWindow || undefined,
-          ...DESKTOP_MODAL_WINDOW_POLICY,
-          frame: false,
-          show: true,
-          width: Math.max(420, Math.min(1000, mainWidth - 48)),
-          height: Math.max(320, Math.min(760, mainHeight - 48)),
-          minWidth: 360,
-          minHeight: 240,
-          backgroundColor: "#111315",
-          autoHideMenuBar: true,
-          skipTaskbar: true,
-          useContentSize: true,
-        },
+        overrideBrowserWindowOptions: modalSurfaceOptions(),
       };
     }
     try {
@@ -1056,6 +1045,7 @@ async function saveConnection(params: Record<string, unknown>): Promise<{
   settings = await writeDesktopSettings(candidate);
   configuredFrameworkOrigin = nextOrigin;
   if (nextOrigin !== previousOrigin) {
+    closeAppWindows();
     await runTargetRelays?.stopAll();
     uiIpcClient?.connect(nextOrigin);
     runProfileRuntime?.clear();
@@ -1193,6 +1183,69 @@ function sessionError(error: unknown) {
 
 const androidSystemSettings = androidSettings(process.platform, app as Electron.App & Parameters<typeof androidSettings>[1], url => shell.openExternal(url));
 
+function registerModalSurface(window: BrowserWindow): void {
+  surfaceWindows.add(window);
+  window.setMenu(null);
+  void installChromiumScrollbars(window.webContents, "modal");
+  installContextMenu(window.webContents);
+  installCloseOnFocusHandoff(window, app, () => {
+    if (surfaceWindows.has(window) && !window.isDestroyed()) window.close();
+  });
+  window.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
+  window.webContents.on("will-navigate", (event) => event.preventDefault());
+  window.on("closed", () => surfaceWindows.delete(window));
+}
+
+function modalSurfaceOptions(): Electron.BrowserWindowConstructorOptions {
+  const [mainWidth, mainHeight] = mainWindow?.getContentSize() || [1000, 760];
+  return {
+    parent: mainWindow || undefined,
+    ...DESKTOP_MODAL_WINDOW_POLICY,
+    frame: false,
+    show: true,
+    width: Math.max(420, Math.min(1000, mainWidth - 48)),
+    height: Math.max(320, Math.min(760, mainHeight - 48)),
+    minWidth: 360,
+    minHeight: 240,
+    backgroundColor: "#111315",
+    autoHideMenuBar: true,
+    skipTaskbar: true,
+    useContentSize: true,
+  };
+}
+
+async function pickAppZip(): Promise<unknown> {
+  const origin = configuredFrameworkOrigin;
+  if (!(await frameworkStatus()).online || origin !== configuredFrameworkOrigin || !mainWindow) {
+    throw new Error("Selected TE2 host is unavailable. Connect before installing an app.");
+  }
+  const picker = new BrowserWindow({
+    ...modalSurfaceOptions(), show: false,
+    webPreferences: { sandbox: true, contextIsolation: true, nodeIntegration: false },
+  });
+  registerModalSurface(picker);
+  const closed = new Promise<null>(resolve => picker.once("closed", () => resolve(null)));
+  try {
+    const url = relay.browserOrigin + "/static/app-install-picker.html";
+    await picker.loadURL(url);
+    if (picker.isDestroyed()) return null;
+    if (picker.webContents.getURL() !== url) throw new Error("Unexpected installer destination");
+    if (!await picker.webContents.executeJavaScript("typeof window.packageSelection?.then === 'function'")) {
+      throw new Error("Selected host is missing the TE2 app picker. Update its framework assets.");
+    }
+    picker.show();
+    const path: unknown = await Promise.race([closed, picker.webContents.executeJavaScript("window.packageSelection")]);
+    if (path === null) return null;
+    if (typeof path !== "string" || !/\.zip$/i.test(path)) throw new Error("Choose a ZIP on a matching TE2 server.");
+    picker.hide();
+    if (origin !== configuredFrameworkOrigin) throw new Error("Host changed. Choose the ZIP again.");
+    const info = await frameworkRequest({path: "/api/apps/install/preview", method: "POST"}, {path});
+    return {origin, path, info};
+  } finally {
+    if (!picker.isDestroyed()) picker.destroy();
+  }
+}
+
 async function nativeRequest(
   method: NativeRequestMethod,
   params: Record<string, unknown>,
@@ -1258,6 +1311,42 @@ async function nativeRequest(
     if (!localFrameworkController) throw new Error("Local framework controller is unavailable");
     return localFrameworkController.useLocal();
   }
+  if (method === "pick_app_zip") return pickAppZip();
+  if (method === "uninstall_app" || method === "open_app_window") {
+    const { id, origin } = params;
+    if (origin !== configuredFrameworkOrigin || typeof id !== "string" || !/^[A-Za-z0-9][A-Za-z0-9._-]*$/.test(id)) {
+      throw new Error("Host or app changed. Refresh the launcher.");
+    }
+    if (method === "uninstall_app") {
+      return frameworkRequest({path: `/api/apps/${id}/uninstall`, method:"POST", body:{confirm:id}}, undefined, true);
+    }
+    await frameworkRequest({path: `/api/apps/${id}/open`, method:"POST", body:{params:{}}});
+    if (origin !== configuredFrameworkOrigin) throw new Error("Host changed. Refresh the launcher.");
+    const child = new BrowserWindow({
+      width: 1080, height: 760, autoHideMenuBar: true, backgroundColor: "#131520",
+      webPreferences: {sandbox:true, contextIsolation:true, nodeIntegration:false},
+    });
+    appWindows.add(child);
+    child.once("closed", () => appWindows.delete(child));
+    child.setMenu(null);
+    installContextMenu(child.webContents);
+    child.webContents.setWindowOpenHandler(() => ({action:"deny"}));
+    child.webContents.on("will-navigate", (event, url) => {
+      if (new URL(url).origin !== relay.browserOrigin) event.preventDefault();
+    });
+    try {
+      await child.loadURL(`${relay.browserOrigin}/app/${id}?gv_native=1`);
+    } catch (error) { if (!child.isDestroyed()) child.destroy(); throw error; }
+    return {ok:true};
+  }
+  if (method === "install_app_zip") {
+    const {origin, path, sha256} = params;
+    if (origin !== configuredFrameworkOrigin || typeof path !== "string" ||
+        typeof sha256 !== "string" || !/^[a-f0-9]{64}$/.test(sha256)) {
+      throw new Error("Host or package changed. Choose the ZIP again.");
+    }
+    return frameworkRequest({path: "/api/apps/install", method: "POST"}, {path, sha256});
+  }
   if (method === "framework_request") {
     return frameworkRequest({
       path: String(params.path || ""),
@@ -1317,6 +1406,7 @@ function createMainWindow(): BrowserWindow {
   }
   window.on("resize", resizeAppView);
   window.on("close", () => {
+    closeAppWindows();
     closeSurfaceWindows();
     dialogHost?.closeAll();
     closeAppView();

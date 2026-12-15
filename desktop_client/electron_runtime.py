@@ -40,6 +40,7 @@ COMPONENT_RUNTIME_SOURCE: Final = (
     / "component-runtime"
 )
 SHARED_DIALOG_SOURCES: Final = (
+    SOURCE_ROOT.parent / "app" / "static" / "js" / "te_app_install.mjs",
     SOURCE_ROOT.parent / "app" / "static" / "js" / "te_dialog.mjs",
     SOURCE_ROOT.parent / "app" / "static" / "js" / "te_modal_surface_portal.mjs",
 )
@@ -238,6 +239,7 @@ def _iter_source_files() -> list[tuple[str, Path]]:
         "app/apps/code_te2/main_page/frontend/ui/component-runtime/index.ts",
         "app/apps/code_te2/src/rpc/value-types.ts",
         "app/static/js/te_dialog.mjs",
+        "app/static/js/te_app_install.mjs",
         "app/static/js/te_modal_surface_portal.mjs",
     }
     missing = required.difference(name for name, _path in files)

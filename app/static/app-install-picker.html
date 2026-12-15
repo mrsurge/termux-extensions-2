@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Choose app ZIP · TE2</title>
+  <style>:root { color-scheme: dark; font: 1rem system-ui; --card: #131520; }</style>
+</head>
+<body>
+<script>
+  window.packageSelection = (async () => {
+    const { installSurfaceWindowStyle } = await import('/static/js/te_modal_surface_portal.mjs');
+    installSurfaceWindowStyle(document);
+    await import('/static/js/file_picker.js');
+    const selection = window.teFilePicker.openFile({ title: 'Choose app ZIP', startPath: '~' });
+    const root = document.createElement('div');
+    root.className = 'te-modal-surface-window-root';
+    document.body.append(root);
+    root.append(document.getElementById('te-file-picker-root'));
+    try { return (await selection).path; }
+    catch (error) { if (error.message === 'cancelled') return null; throw error; }
+  })();
+</script>
+</body>
+</html>

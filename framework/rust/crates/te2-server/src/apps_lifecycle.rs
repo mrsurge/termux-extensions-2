@@ -577,6 +577,14 @@ pub(crate) async fn reload_apps_data(
         .clone()
         .try_lock_owned()
         .map_err(|_| "App refresh is already in progress".to_owned())?;
+    reload_locked(state, _reload, None).await
+}
+
+pub(crate) async fn reload_locked(
+    state: &AppState,
+    _reload: tokio::sync::OwnedMutexGuard<()>,
+    launch: Option<&tokio::sync::OwnedRwLockWriteGuard<()>>,
+) -> Result<serde_json::Map<String, Value>, String> {
     let previous = state.catalog_snapshot();
     let roots = state.app_roots().to_vec();
     let generation = previous
@@ -616,7 +624,10 @@ pub(crate) async fn reload_apps_data(
             ));
         }
     }
-    let _launch = state.catalog_launch_gate.clone().write_owned().await;
+    let _launch = match launch {
+        Some(_) => None,
+        None => Some(state.catalog_launch_gate.clone().write_owned().await),
+    };
     let confirmed = client
         .select()
         .await

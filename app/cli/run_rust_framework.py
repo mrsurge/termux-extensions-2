@@ -14,6 +14,9 @@ import app as app_pkg
 
 
 def main() -> int:
+    if sys.argv[1:2] == ["app"]:
+        from app.cli.app_cli import main as app_main
+        return app_main(sys.argv[2:])
     if len(sys.argv) > 1 and sys.argv[1] == "framework":
         from app.cli.framework_cli import main as framework_main
         return framework_main(sys.argv[2:])
@@ -27,7 +30,7 @@ def main() -> int:
         from desktop_client.electron_cli import main as desktop_main
         return int(desktop_main(sys.argv[2:]))
     bootstrap = _load_bootstrap_module()
-    entry = getattr(bootstrap, "main", None)
+    entry: object = getattr(bootstrap, "main", None)
     if not callable(entry):
         raise SystemExit("Rust framework bootstrap does not expose main()")
     bootstrap_main = cast(Callable[[list[str]], int], entry)

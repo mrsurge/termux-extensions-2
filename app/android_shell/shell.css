@@ -1,3 +1,5 @@
+.install-stage:not([hidden]) { display: flex; align-items: center; gap: 12px; padding: 10px 18px; background: var(--surface); }
+.install-stage span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 :root {
   color-scheme: dark;
   --background: #111315;
@@ -153,7 +155,20 @@ button {
   border-color: #42745d;
 }
 
+.installed-badge {
+  position: absolute;
+  top: 0;
+  right: 0;
+  display: grid;
+  width: 20px;
+  height: 20px;
+  padding: 1px;
+  border-radius: 5px;
+  color: var(--text);
+  background: var(--background);
+}
 .app-icon {
+  position: relative;
   display: grid;
   width: 52px;
   height: 52px;
@@ -194,7 +209,10 @@ button {
 }
 
 .app-card-menu {
-  position: absolute;
+  position: fixed;
+  max-height: calc(100vh - 8px);
+  overflow-y: auto;
+  white-space: nowrap;
   display: none;
   min-width: 108px;
   padding: 4px;

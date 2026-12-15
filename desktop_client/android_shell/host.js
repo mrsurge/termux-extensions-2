@@ -266,11 +266,6 @@ async function reloadApps() {
   return getApps();
 }
 
-async function appInstallerUrl() {
-  const settings = await getSettings();
-  return projectFrameworkUrl(getFrameworkOrigin(settings), await getBrowserFrameworkOrigin(settings), "/apps/install");
-}
-
 async function openApp(appId) {
   if (appId === LOCAL_SETTINGS_APP.id) {
     return { url: new URL("./settings.html", window.location.href).href };
@@ -341,6 +336,8 @@ export const desktopShellHost = {
   getApps,
   reloadApps,
   openApp,
+  openNewWindow: (id, origin) => nativeRequest("open_app_window", {id, origin}),
+  uninstallApp: (id, origin) => nativeRequest("uninstall_app", {id, origin}),
   quitApp,
   getSettings,
   saveSettings,
@@ -385,5 +382,6 @@ export const desktopShellHost = {
     window.location.assign(String(url));
   },
   toast,
-  appInstallerUrl,
+  pickAppZip: () => nativeRequest("pick_app_zip"),
+  installAppZip: ({origin, path, info}) => nativeRequest("install_app_zip", {origin, path, sha256: info.sha256}),
 };

@@ -29,15 +29,110 @@ pub(crate) fn router() -> Router<AppState> {
     Router::new()
         .route(
             "/apps/install",
-            get(|| async {
-                Html(include_str!(
-                    "../../../../../app/android_shell/install-app.html"
-                ))
+            get(|State(state): State<AppState>| async move {
+                let path =
+                    Path::new(state.project_root()).join("app/android_shell/install-app.html");
+                fs::read_to_string(path)
+                    .map(Html)
+                    .map_err(|_| StatusCode::NOT_FOUND)
             }),
         )
         .route("/api/apps/install/preview", post(preview))
         .route("/api/apps/install", post(install))
+        .route("/api/apps/{id}/uninstall", post(uninstall))
         .layer(DefaultBodyLimit::max(UPLOAD))
+}
+
+fn retire_app(
+    roots: &[AppRoot],
+    id: &str,
+    expected: &crate::registry::AppDefinition,
+) -> Result<(PathBuf, PathBuf)> {
+    let registry = AppRegistry::load(roots);
+    let app = registry.get_app(id).context("App no longer installed")?;
+    ensure!(
+        app.app_id == id
+            && app.source_kind == "user_local"
+            && expected.source_kind == "user_local"
+            && expected.app_id == id
+            && expected.root_dir == app.root_dir
+            && expected.raw_manifest == app.raw_manifest,
+        "Only unchanged second-root apps can be uninstalled"
+    );
+    let root = &app.source_root;
+    let src = root.join(&app.dir_name);
+    ensure!(
+        src == app.root_dir
+            && src.parent() == Some(root.as_path())
+            && src.symlink_metadata()?.is_dir()
+            && app.manifest_path == src.join("manifest.json"),
+        "Refusing indirect app path"
+    );
+    let trash = root.join("_uninstalled");
+    if !trash.exists() {
+        fs::create_dir(&trash)?;
+    }
+    ensure!(
+        trash.symlink_metadata()?.is_dir(),
+        "Invalid recovery directory"
+    );
+    let dest = trash.join(format!(
+        "{}-{}",
+        id,
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)?
+            .as_nanos()
+    ));
+    publish(&src, &dest)?;
+    Ok((src, dest))
+}
+
+async fn uninstall(
+    State(state): State<AppState>,
+    axum::extract::Path(id): axum::extract::Path<String>,
+    headers: HeaderMap,
+    Json(body): Json<Value>,
+) -> Response {
+    if !valid_id(&id)
+        || body.get("confirm").and_then(Value::as_str) != Some(id.as_str())
+        || headers
+            .get("sec-fetch-site")
+            .is_some_and(|v| v != "same-origin")
+    {
+        return crate::json_error(StatusCode::BAD_REQUEST, "Confirm the selected app");
+    }
+    // Complete refresh or rollback even if the requesting launcher disconnects.
+    let result = tokio::spawn(async move {
+        let _install = INSTALL.lock().await;
+        let reload = state.catalog_reload_gate.clone().lock_owned().await;
+        let launch = state.catalog_launch_gate.clone().write_owned().await;
+        ensure!(
+            state.running_app_exact(&id).is_none(),
+            "Close the app before uninstalling"
+        );
+        let expected = state
+            .app_registry_snapshot()
+            .get_app(&id)
+            .cloned()
+            .context("Unknown app")?;
+        let roots = state.app_roots().to_vec();
+        let (src, dest) =
+            tokio::task::spawn_blocking(move || retire_app(&roots, &id, &expected)).await??;
+        if let Err(error) =
+            crate::apps_lifecycle::reload_locked(&state, reload, Some(&launch)).await
+        {
+            publish(&dest, &src)
+                .with_context(|| format!("Refresh failed; recover app from {}", dest.display()))?;
+            anyhow::bail!("App restored: {error}");
+        }
+        Ok::<_, anyhow::Error>(json!({"recovery_path":dest}))
+    })
+    .await;
+    match result {
+        Ok(Ok(data)) => Json(ApiResponse { ok: true, data }).into_response(),
+        Ok(Err(error)) => crate::json_error(StatusCode::CONFLICT, &format!("{error:#}")),
+        Err(_) => crate::json_error(StatusCode::INTERNAL_SERVER_ERROR, "Uninstall failed"),
+    }
 }
 
 fn valid_id(id: &str) -> bool {
@@ -162,22 +257,62 @@ fn digest(bytes: &[u8]) -> String {
     format!("{:x}", Sha256::digest(bytes))
 }
 
-fn zip_request(headers: &HeaderMap) -> bool {
-    headers
+fn read_host_zip(body: &[u8]) -> Result<Bytes> {
+    use crate::framework_services::common::{expand_user_path, home_dir};
+    ensure!(body.len() <= 4096, "Package path too long");
+    let name = std::str::from_utf8(body)?;
+    let path = expand_user_path(name, &home_dir());
+    ensure!(
+        path.extension()
+            .is_some_and(|ext| ext.eq_ignore_ascii_case("zip")),
+        "Choose a ZIP file"
+    );
+    ensure!(fs::metadata(&path)?.is_file(), "Choose a regular file");
+    let file = fs::File::open(path)?;
+    let metadata = file.metadata()?;
+    ensure!(metadata.is_file(), "Choose a regular file");
+    ensure!(metadata.len() <= UPLOAD as u64, "ZIP exceeds 32 MiB");
+    let mut bytes = Vec::new();
+    file.take(UPLOAD as u64 + 1).read_to_end(&mut bytes)?;
+    ensure!(bytes.len() <= UPLOAD, "ZIP exceeds 32 MiB");
+    Ok(bytes.into())
+}
+
+async fn package_bytes(headers: &HeaderMap, body: Bytes) -> Result<Bytes, Response> {
+    if headers
+        .get("sec-fetch-site")
+        .is_some_and(|v| v != "same-origin")
+    {
+        return Err(crate::json_error(
+            StatusCode::FORBIDDEN,
+            "Use the installer on this host",
+        ));
+    }
+    match headers
         .get(header::CONTENT_TYPE)
-        .is_some_and(|v| v == "application/zip")
-        && !headers
-            .get("sec-fetch-site")
-            .is_some_and(|v| v == "cross-site" || v == "same-site")
+        .and_then(|v| v.to_str().ok())
+    {
+        Some("application/zip") => Ok(body),
+        Some("application/vnd.te2.zip-path") => {
+            tokio::task::spawn_blocking(move || read_host_zip(&body))
+                .await
+                .map_err(|_| {
+                    crate::json_error(StatusCode::INTERNAL_SERVER_ERROR, "Package read failed")
+                })?
+                .map_err(|e| crate::json_error(StatusCode::BAD_REQUEST, &e.to_string()))
+        }
+        _ => Err(crate::json_error(
+            StatusCode::UNSUPPORTED_MEDIA_TYPE,
+            "Expected a ZIP or host ZIP path",
+        )),
+    }
 }
 
 async fn preview(headers: HeaderMap, bytes: Bytes) -> Response {
-    if !zip_request(&headers) {
-        return crate::json_error(
-            StatusCode::UNSUPPORTED_MEDIA_TYPE,
-            "Use a same-origin application/zip request",
-        );
-    }
+    let bytes = match package_bytes(&headers, bytes).await {
+        Ok(bytes) => bytes,
+        Err(response) => return response,
+    };
     let result = tokio::task::spawn_blocking(move || -> Result<Value> {
         let tmp = tempfile::tempdir()?;
         let (_, mut metadata) = stage(&bytes, tmp.path())?;
@@ -193,12 +328,10 @@ async fn preview(headers: HeaderMap, bytes: Bytes) -> Response {
 }
 
 async fn install(State(state): State<AppState>, headers: HeaderMap, bytes: Bytes) -> Response {
-    if !zip_request(&headers) {
-        return crate::json_error(
-            StatusCode::UNSUPPORTED_MEDIA_TYPE,
-            "Use a same-origin application/zip request",
-        );
-    }
+    let bytes = match package_bytes(&headers, bytes).await {
+        Ok(bytes) => bytes,
+        Err(response) => return response,
+    };
     if headers
         .get("x-te2-package-sha256")
         .and_then(|v| v.to_str().ok())
@@ -292,6 +425,32 @@ mod tests {
     use std::io::Write;
     use zip::{ZipWriter, write::SimpleFileOptions};
 
+    #[tokio::test]
+    async fn host_zip_is_reread_before_install() {
+        let root = tempfile::tempdir().unwrap();
+        let path = root.path().join("app name.ZIP");
+        let body = Bytes::from(path.to_str().unwrap().to_owned());
+        let mut headers = HeaderMap::new();
+        headers.insert(
+            header::CONTENT_TYPE,
+            "application/vnd.te2.zip-path".parse().unwrap(),
+        );
+        fs::write(&path, b"one").unwrap();
+        let initial = package_bytes(&headers, body.clone()).await.unwrap();
+        assert_eq!(&initial[..], b"one");
+        fs::write(&path, b"two").unwrap();
+        assert_ne!(
+            digest(&initial),
+            digest(&package_bytes(&headers, body.clone()).await.unwrap())
+        );
+        headers.insert("sec-fetch-site", "cross-site".parse().unwrap());
+        assert_eq!(
+            package_bytes(&headers, body).await.unwrap_err().status(),
+            StatusCode::FORBIDDEN
+        );
+        assert!(read_host_zip(b"not.zip.txt").is_err());
+    }
+
     fn package(entries: &[(&str, &str)]) -> Vec<u8> {
         let mut writer = ZipWriter::new(Cursor::new(Vec::new()));
         for (name, content) in entries {
@@ -304,6 +463,37 @@ mod tests {
     }
 
     const MANIFEST: &str = r#"{"id":"example-app","name":"Example","version":"1"}"#;
+
+    #[test]
+    fn retirement_preserves_files_and_rejects_builtin_and_redirected_trash() {
+        let root = tempfile::tempdir().unwrap();
+        let dir = root.path().join("dev-folder");
+        fs::create_dir(&dir).unwrap();
+        fs::write(dir.join("manifest.json"), MANIFEST).unwrap();
+        let mut roots = [AppRoot {
+            path: root.path().to_owned(),
+            source_kind: "builtin".into(),
+        }];
+        let id = "example-app";
+        let registry = AppRegistry::load(&roots);
+        assert!(retire_app(&roots, id, registry.get_app(id).unwrap()).is_err());
+        roots[0].source_kind = "user_local".into();
+        let registry = AppRegistry::load(&roots);
+        let expected = registry.get_app(id).unwrap();
+        #[cfg(unix)]
+        {
+            let trash = root.path().join("_uninstalled");
+            std::os::unix::fs::symlink(&dir, &trash).unwrap();
+            assert!(retire_app(&roots, id, expected).is_err());
+            fs::remove_file(trash).unwrap();
+        }
+        let (_, dest) = retire_app(&roots, id, expected).unwrap();
+        assert_eq!(
+            fs::read_to_string(dest.join("manifest.json")).unwrap(),
+            MANIFEST
+        );
+        assert!(AppRegistry::load(&roots).get_app(id).is_none());
+    }
 
     #[test]
     fn previews_root_and_wrapped_app_without_running_files() {
