@@ -325,6 +325,13 @@ def install_default_page_preview_profile(
     }
 
 
+def _after_run(value: object, *, profile_id: str) -> AfterRun:
+    for policy in ("closeOnSuccess", "keepOutput", "alwaysClose"):
+        if value == policy:
+            return policy
+    raise ValueError(f"Invalid afterRun for {profile_id}")
+
+
 def _profile_from_json(data: JsonObject, *, index: int) -> RunProfile:
     profile_id = _text(data.get("profileId") or data.get("profile_id"))
     if not profile_id:
@@ -425,10 +432,7 @@ def _profile_from_json(data: JsonObject, *, index: int) -> RunProfile:
     after_run: AfterRun = "keepOutput"
     custom_shell: str | None = None
     if runner == "terminalTask":
-        policy = data.get("afterRun", "keepOutput")
-        if policy not in ("closeOnSuccess", "keepOutput", "alwaysClose"):
-            raise ValueError(f"Invalid afterRun for {profile_id}")
-        after_run = policy
+        after_run = _after_run(data.get("afterRun", "keepOutput"), profile_id=profile_id)
         if _bool_setting(data.get("useCustomShell"), default=False, field_name="useCustomShell"):
             custom_shell = _text(data.get("customShell"))
             if not custom_shell:
