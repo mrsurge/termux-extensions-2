@@ -614,6 +614,13 @@ The source entrypoints are `main.ts` for the host and
 `monaco_editor/m_editor_app.ts` for the editor. Generated bundles are not the
 source of truth.
 
+## License
+
+TE2 is available under the [PolyForm Noncommercial License 1.0.0](LICENSE).
+If your planned use falls outside the permitted purposes, contact the
+maintainer for separate permission. Third-party components retain their
+own licenses. For earlier releases, see the license included with that release.
+
 ## App Model
 
 Install a trusted local ZIP on a running TE2 framework:

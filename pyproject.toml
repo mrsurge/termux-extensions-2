@@ -7,6 +7,8 @@ name = "te2"
 version = "0.2.356.1"
 description = "TE2 framework runtime and tooling"
 readme = "README.md"
+license = "PolyForm-Noncommercial-1.0.0"
+license-files = ["LICENSE"]
 requires-python = ">=3.12"
 dynamic = ["dependencies"]
 
