@@ -1,7 +1,56 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { Window } from 'happy-dom';
-import { initResponsiveLayout } from '../main_page/frontend/ui/layout-manager.ts';
+import { initResponsiveLayout, retainHiddenRailSizes } from '../main_page/frontend/ui/layout-manager.ts';
+
+test('desktop retains hidden iframe and Explorer sizes until reveal or mobile', async () => {
+  const browser = new Window();
+  const { document } = browser;
+  document.body.innerHTML = '<main class="layout-desktop"><aside id="fe-drawer"></aside><aside id="agent-drawer" class="open"><div id="sidebar-iframe-stack"><iframe class="sidebar-iframe is-active"></iframe></div></aside></main>';
+  const root = document.querySelector('main');
+  const drawer = root.querySelector('#agent-drawer');
+  const explorer = root.querySelector('#fe-drawer');
+  const frame = root.querySelector('iframe');
+  const original = [globalThis.window, globalThis.HTMLElement];
+  globalThis.window = browser;
+  globalThis.HTMLElement = browser.HTMLElement;
+  let measure;
+  browser.ResizeObserver = class {
+    constructor(fn) { measure = fn; }
+    observe() {}
+    unobserve() {}
+  };
+  const tick = () => new Promise(resolve => setTimeout(resolve, 10));
+  const held = node => node.style.getPropertyValue('--rail-held-height');
+  try {
+    retainHiddenRailSizes(root);
+    measure([frame, explorer].map(target => ({target, borderBoxSize: [{inlineSize: 400, blockSize: 650}]})));
+    assert.equal(held(frame), '');
+    frame.classList.remove('is-active');
+    root.classList.add('explorer-collapsed');
+    await tick();
+    assert.equal(held(frame), '650px');
+    assert.equal(held(explorer), '650px');
+    drawer.classList.remove('open');
+    frame.classList.add('is-active');
+    root.classList.remove('explorer-collapsed');
+    await tick();
+    assert.equal(held(frame), '650px');
+    assert.equal(held(explorer), '');
+    drawer.classList.add('open');
+    await tick();
+    assert.equal(held(frame), '');
+    drawer.classList.remove('open');
+    await tick();
+    assert.equal(held(frame), '650px');
+    root.className = 'layout-mobile';
+    await tick();
+    assert.equal(held(frame), '');
+  } finally {
+    [globalThis.window, globalThis.HTMLElement] = original;
+    await browser.close();
+  }
+});
 
 test('sidebar transition is suppressed only while the breakpoint settles', async () => {
   const browser = new Window();

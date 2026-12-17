@@ -202,6 +202,18 @@
     overflow: hidden;
   }
 
+  .layout-desktop:is(.explorer-collapsed, [data-resize-close="explorer"]) #fe-drawer {
+    position: fixed !important;
+    top: 0;
+    left: -9999px;
+    width: var(--rail-held-width, var(--explorer-width-effective));
+    height: var(--rail-held-height, 100%);
+  }
+  .layout-desktop #sidebar-iframe-stack iframe.sidebar-iframe {
+    width: var(--rail-held-width, 100%);
+    height: var(--rail-held-height, 100%);
+  }
+
   /* Hide backdrop in desktop mode */
   .layout-desktop .fe-drawer-backdrop {
     display: none !important;
