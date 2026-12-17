@@ -959,6 +959,13 @@ deferred shell-execution section is carried from .356, not the entire old plan.
 
 No production integration or release approval is implied by this backlog.
 
+## Paired ALS release — transcript downloads
+
+- [x] ALS assistant Markdown download/copy controls, scoped temporary links,
+  and streaming HTTP attachments through the TE2 proxy shell.
+- [ ] Live-test a release ZIP on Electromux-2 with matching ALS backend,
+  transcript assets and TE2 framework. Defer ALS version bump to paired release.
+
 ## ALS — repo-memory maintenance and integration flags
 
 - [x] Schedule user-requested ALS feature in this release (2026-11-09), after

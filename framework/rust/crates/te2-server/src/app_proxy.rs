@@ -257,6 +257,20 @@ async fn proxy_shell_request_inner(
         .and_then(|value| value.to_str().ok())
         .unwrap_or_default()
         .to_ascii_lowercase();
+    if upstream_headers
+        .get(header::CONTENT_DISPOSITION)
+        .and_then(|value| value.to_str().ok())
+        .is_some_and(|value| {
+            value
+                .split(';')
+                .next()
+                .unwrap_or_default()
+                .trim()
+                .eq_ignore_ascii_case("attachment")
+        })
+    {
+        return stream_worker_response(upstream, Vec::new());
+    }
     let mut response_body = match upstream.bytes().await {
         Ok(bytes) => bytes,
         Err(error) => {
@@ -357,6 +371,13 @@ async fn proxy_app_request_inner(
         }
     };
 
+    stream_worker_response(upstream, cors_headers)
+}
+
+fn stream_worker_response(
+    upstream: reqwest::Response,
+    cors_headers: Vec<(&'static str, String)>,
+) -> Response {
     // Response passthrough should stay transparent for app-worker routes. The
     // legacy Python framework streams these bodies directly instead of waiting
     // to buffer the full response before replying.
@@ -512,6 +533,47 @@ fn json_error_with_headers(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn attachment_reaches_client_before_upstream_finishes() {
+        use futures_util::StreamExt;
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = listener.local_addr().unwrap();
+        let (release, wait) = tokio::sync::oneshot::channel();
+        let server = tokio::spawn(async move {
+            let (mut socket, _) = listener.accept().await.unwrap();
+            let mut buf = [0; 2048];
+            assert!(socket.read(&mut buf).await.unwrap() > 0);
+            socket.write_all(b"HTTP/1.1 200 OK\r\nContent-Disposition: attachment; filename=\"app.zip\"\r\nContent-Length: 4\r\n\r\nPK").await.unwrap();
+            wait.await.unwrap();
+            socket.write_all(b"\x03\x04").await.unwrap();
+        });
+        let upstream = reqwest::Client::builder()
+            .no_proxy()
+            .build()
+            .unwrap()
+            .get(format!("http://{address}/file"))
+            .send()
+            .await
+            .unwrap();
+        let response = stream_worker_response(upstream, vec![]);
+        assert_eq!(
+            response.headers()[header::CONTENT_DISPOSITION],
+            "attachment; filename=\"app.zip\""
+        );
+        let mut body = response.into_body().into_data_stream();
+        let first = tokio::time::timeout(std::time::Duration::from_secs(3), body.next())
+            .await
+            .unwrap()
+            .unwrap()
+            .unwrap();
+        assert_eq!(&first[..], b"PK");
+        release.send(()).unwrap();
+        assert_eq!(&body.next().await.unwrap().unwrap()[..], b"\x03\x04");
+        assert!(body.next().await.is_none());
+        server.await.unwrap();
+    }
 
     #[test]
     fn cors_is_owned_by_manifest_not_identity_or_origin_guessing() {
