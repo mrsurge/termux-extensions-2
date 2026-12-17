@@ -85,6 +85,7 @@ export class DesktopDialogHost {
   private readyTimer: ReturnType<typeof setTimeout> | null = null;
   private readonly pending = new Map<string, PendingDialog>();
   private registered = false;
+  private readonly children = new Map<BrowserWindow, DesktopDialogHost>();
 
   constructor(options: DialogHostOptions) {
     this.options = options;
@@ -95,6 +96,10 @@ export class DesktopDialogHost {
     this.registered = true;
     ipcMain.handle("te2-desktop:dialog-open", this.handleOpen);
     ipcMain.on("te2-desktop:dialog-close-all", this.handleOwnerCloseAll);
+    this.listenForHost();
+  }
+
+  private listenForHost(): void {
     ipcMain.on("te2-desktop:dialog-host-ready", this.handleHostReady);
     ipcMain.on("te2-desktop:dialog-presented", this.handlePresented);
     ipcMain.on("te2-desktop:dialog-resized", this.handleResized);
@@ -106,18 +111,21 @@ export class DesktopDialogHost {
     if (this.registered) {
       ipcMain.removeHandler("te2-desktop:dialog-open");
       ipcMain.off("te2-desktop:dialog-close-all", this.handleOwnerCloseAll);
-      ipcMain.off("te2-desktop:dialog-host-ready", this.handleHostReady);
-      ipcMain.off("te2-desktop:dialog-presented", this.handlePresented);
-      ipcMain.off("te2-desktop:dialog-resized", this.handleResized);
-      ipcMain.off("te2-desktop:dialog-resolved", this.handleResolved);
-      ipcMain.off("te2-desktop:dialog-failed", this.handleFailed);
       this.registered = false;
     }
+    for (const child of this.children.values()) child.dispose();
+    this.children.clear();
+    ipcMain.off("te2-desktop:dialog-host-ready", this.handleHostReady);
+    ipcMain.off("te2-desktop:dialog-presented", this.handlePresented);
+    ipcMain.off("te2-desktop:dialog-resized", this.handleResized);
+    ipcMain.off("te2-desktop:dialog-resolved", this.handleResolved);
+    ipcMain.off("te2-desktop:dialog-failed", this.handleFailed);
     this.destroy("closed");
   }
 
   closeForOwner(owner: WebContents | null, status: DialogResultStatus = "closed"): void {
     if (!owner) return;
+    for (const child of this.children.values()) child.closeForOwner(owner, status);
     const affected = [...this.pending.entries()].filter(([, entry]) => entry.owner === owner);
     if (!affected.length) return;
     this.trySendHost("te2-desktop:dialog-host-close-all", { status });
@@ -141,6 +149,20 @@ export class DesktopDialogHost {
   ): Promise<DialogOpenResponse> => {
     try {
       this.assertTrustedOwner(event.sender);
+      const parent = this.options.getOwnerWindow?.(event.sender);
+      if (this.registered && parent && parent !== this.options.getMainWindow()) {
+        let host = this.children.get(parent);
+        if (!host) {
+          host = new DesktopDialogHost({...this.options, getMainWindow: () => parent});
+          this.children.set(parent, host);
+          host.listenForHost();
+          parent.once("closed", () => {
+            this.children.get(parent)?.dispose();
+            this.children.delete(parent);
+          });
+        }
+        return host.handleOpen(event, value);
+      }
       const request = validateDialogRequest(value);
       await this.ensureWindow(request, event.sender);
 
@@ -450,7 +472,9 @@ export class DesktopDialogHost {
     const window = this.window;
     this.window = null;
     window.destroy();
-    this.options.getAppContents()?.focus();
+    const parent = this.options.getMainWindow();
+    if (this.registered) this.options.getAppContents()?.focus();
+    else if (parent && !parent.isDestroyed()) parent.focus();
   }
 
   private destroy(status: DialogResultStatus): void {

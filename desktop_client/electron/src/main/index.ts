@@ -1,4 +1,5 @@
 import { readFile, stat } from "node:fs/promises";
+import { focusAppOwner, findAppOwner } from "./app-window-owner";
 import { extname, isAbsolute, relative, resolve } from "node:path";
 
 import {
@@ -148,11 +149,81 @@ let configuredStartupPromise: Promise<void> | null = null;
 let desktopExitRequested = false;
 let localFrameworkConfig: LocalFrameworkConfigView;
 let electronClientIdentities: ElectronDesktopIdentities;
-const surfaceWindows = new Set<BrowserWindow>();
-const appWindows = new Set<BrowserWindow>();
+const surfaceWindows = new Map<BrowserWindow, BrowserWindow | null>();
+type AppShell = {
+  window: BrowserWindow;
+  view: WebContentsView;
+  id: string;
+  height: number;
+  registries: ReturnType<typeof createRegistries>;
+};
+const appWindows = new Map<WebContents, AppShell>();
+let primaryAppId = "";
+
+function childFor(contents: WebContents): AppShell | undefined {
+  return findAppOwner(appWindows.values(), contents);
+}
+
+function focusExistingApp(id: string): boolean {
+  return focusAppOwner(id, appView && mainWindow ? {id:primaryAppId, window:mainWindow} : null, appWindows.values());
+}
+
+function createRegistries(owner: BrowserWindow, getView: () => WebContentsView | null,
+                          bounds: () => Electron.Rectangle, layout: () => void) {
+  let sidebar: DetachedSidebarSurfaceRegistry | undefined;
+  const secondary = new SecondaryEditorRegistry({
+    releasePanelOwners: () => sidebar?.releasePanelOwners(),
+    getAppPath: () => app.getAppPath(),
+    getMainWindow: () => owner.isDestroyed() ? null : owner,
+    getAppViewBounds: bounds,
+    getAppZoomFactor: () => getView()?.webContents.getZoomFactor() || 1,
+    getConfiguredFrameworkOrigin: () => configuredFrameworkOrigin,
+    getRelayOrigin: () => relay.browserOrigin,
+    getZoomFactor: () => getView()?.webContents.getZoomFactor() ?? settings.zoomLevel,
+    frameworkPartition: ELECTRON_FRAMEWORK_PARTITION,
+    registerContents: (contents) => trustedFrameworkContents.add(contents),
+    unregisterContents: (contents) => trustedFrameworkContents.delete(contents),
+    installContextMenu: (contents, owner) => installContextMenu(contents, owner),
+    installScrollbars: (contents) => installChromiumScrollbars(contents, "secondary-editor"),
+    installAppChrome: async (contents) => {
+      await contents.insertCSS(APP_NATIVE_STYLE, { cssOrigin: "user" });
+    },
+    closeDialogs: (contents) => dialogHost?.closeForOwner(contents),
+    publishPresentation: (command) => {
+      const contents = getView()?.webContents;
+      if (contents && !contents.isDestroyed()) {
+        contents.send("te2-desktop:second-editor-command", command);
+      }
+    },
+    layoutPrimary: layout,
+  });
+  sidebar = new DetachedSidebarSurfaceRegistry({
+    toggleInspector: async target => toggleDetachedDevTools(true, target),
+    panelsChanged: state => {
+      getView()?.webContents.send("te2-desktop:secondary-panels", state);
+      secondary.publishPanels(state);
+    },
+    getAppPath: () => app.getAppPath(),
+    getAppContents: () => getView()?.webContents || null,
+    getMainWindow: () => owner.isDestroyed() ? null : owner,
+    getAppViewBounds: bounds,
+    getAppZoomFactor: () => getView()?.webContents.getZoomFactor() || 1,
+    getRelayOrigin: () => relay.browserOrigin,
+    shellUrl: `${SHELL_SCHEME}://${SHELL_HOST}/surface/index.html`,
+    frameworkPartition: ELECTRON_FRAMEWORK_PARTITION,
+    registerTrustedContents: (contents) => trustedFrameworkContents.add(contents),
+    unregisterTrustedContents: (contents) => trustedFrameworkContents.delete(contents),
+    installContextMenu: (contents, owner) => installContextMenu(contents, owner),
+    installScrollbars: (contents) => installChromiumScrollbars(contents, "surface"),
+    injectRunProfileFrame: async (frame) => {
+      await runProfileRuntime?.injectFrame(frame);
+    },
+  });
+  return {secondary, sidebar};
+}
 
 function closeAppWindows(): void {
-  for (const child of appWindows) if (!child.isDestroyed()) child.destroy();
+  for (const {window} of appWindows.values()) if (!window.isDestroyed()) window.destroy();
 }
 const trustedFrameworkContents = new Set<WebContents>();
 const assets = new DesktopAssetManager();
@@ -288,7 +359,7 @@ function sendToShell(channel: string, ...args: unknown[]): void {
   }
 }
 
-function sendNavigation(contents: WebContents): void {
+function sendNavigation(contents: WebContents, owner = mainWindow): void {
   if (contents.isDestroyed()) return;
   const navigation: AppNavigation = {
     url: contents.getURL(),
@@ -296,7 +367,7 @@ function sendNavigation(contents: WebContents): void {
     canGoBack: contents.navigationHistory.canGoBack(),
     canGoForward: contents.navigationHistory.canGoForward(),
   };
-  sendToShell("te2-desktop:app-navigation", navigation);
+  if (owner && !owner.isDestroyed()) owner.webContents.send("te2-desktop:app-navigation", navigation);
 }
 
 function appViewBounds(): Electron.Rectangle {
@@ -305,9 +376,16 @@ function appViewBounds(): Electron.Rectangle {
 }
 
 function onShellHeaderHeight(event: IpcMainEvent, cssHeight: unknown): void {
-  if (!mainWindow || event.sender !== mainWindow.webContents || event.senderFrame !== mainWindow.webContents.mainFrame) return;
+  if (event.senderFrame !== event.sender.mainFrame) return;
   if (typeof cssHeight !== "number" || !Number.isFinite(cssHeight) || cssHeight <= 0 || cssHeight > 200) return;
   const height = Math.ceil(cssHeight * event.sender.getZoomFactor());
+  const child = appWindows.get(event.sender);
+  if (child) {
+    child.height = height;
+    layoutAppShell(child);
+    return;
+  }
+  if (event.sender !== mainWindow?.webContents) return;
   if (height === shellHeaderHeight) return;
   shellHeaderHeight = height;
   resizeAppView();
@@ -324,8 +402,9 @@ function resizeAppView(): void {
   detachedSurfaceRegistry?.layoutEmbedded();
 }
 
-function closeSurfaceWindows(): void {
-  for (const window of [...surfaceWindows]) {
+function closeSurfaceWindows(owner = mainWindow): void {
+  for (const [window, parent] of surfaceWindows) {
+    if (parent !== owner) continue;
     surfaceWindows.delete(window);
     if (!window.isDestroyed()) window.close();
   }
@@ -334,7 +413,8 @@ function closeSurfaceWindows(): void {
 function closeAppView(): void {
   detachedSurfaceRegistry?.closeAll(false);
   secondaryEditorRegistry?.closeAll();
-  runProfileRuntime?.clear();
+  if (primaryAppId === "code_te2") runProfileRuntime?.clear();
+  primaryAppId = "";
   if (!appView) return;
   const closing = appView;
   closeSurfaceWindows();
@@ -348,11 +428,11 @@ function closeAppView(): void {
 
 type AppViewRole = "primary" | "secondary";
 
-function assertTrustedAppViewSender(contents: WebContents): AppViewRole {
-  const current = appView?.webContents;
+function assertTrustedAppViewSender(contents: WebContents, child?: AppShell): AppViewRole {
+  const current = (child?.view ?? appView)?.webContents;
   const role = current && !current.isDestroyed() && contents === current
     ? "primary"
-    : secondaryEditorRegistry?.ownsContents(contents)
+    : (child?.registries.secondary ?? secondaryEditorRegistry)?.ownsContents(contents)
       ? "secondary"
       : null;
   if (!role) {
@@ -384,6 +464,14 @@ async function updateDesktopAssets(
 
   await clearFrameworkAssetCaches(session.fromPartition(ELECTRON_FRAMEWORK_PARTITION));
   sendToShell("te2-desktop:asset-updated", result.localVersion);
+  for (const child of appWindows.values()) {
+    child.window.webContents.send("te2-desktop:asset-updated", result.localVersion);
+    if (reloadActiveView && !child.view.webContents.isDestroyed()) {
+      child.view.webContents.reloadIgnoringCache();
+      child.registries.secondary.reload();
+      child.registries.sidebar.reloadAssets();
+    }
+  }
   const contents = appView?.webContents;
   if (reloadActiveView && contents && !contents.isDestroyed()) {
     contents.reloadIgnoringCache();
@@ -398,7 +486,13 @@ async function handleAppViewControl(
   rawCommand: unknown,
   payload?: unknown,
 ): Promise<unknown> {
-  const role = assertTrustedAppViewSender(event.sender);
+  const child = childFor(event.sender);
+  const role = assertTrustedAppViewSender(event.sender, child);
+  const primaryView = child?.view ?? appView;
+  const ownerWindowForApp = child?.window ?? mainWindow;
+  const editors = child?.registries.secondary ?? secondaryEditorRegistry;
+  const sidebar = child?.registries.sidebar ?? detachedSurfaceRegistry;
+  const boundsForOwner = () => child ? child.view.getBounds() : appViewBounds();
   const command = validateElectronAppViewCommand(rawCommand);
   if (
     role === "secondary" &&
@@ -443,8 +537,8 @@ async function handleAppViewControl(
     if (result.updated) {
       setTimeout(() => {
         if (!contents.isDestroyed()) contents.reloadIgnoringCache();
-        secondaryEditorRegistry?.reload();
-        detachedSurfaceRegistry?.reloadAssets();
+        editors?.reload();
+        sidebar?.reloadAssets();
       }, 750);
     }
     return result;
@@ -461,7 +555,7 @@ async function handleAppViewControl(
     if (role !== "primary") {
       throw new Error("Only the primary editor may reset desktop client identities");
     }
-    secondaryEditorRegistry?.closeAll();
+    editors?.closeAll();
     electronClientIdentities = await resetDesktopIdentities();
     connectElectronUiIpc();
     return { clientInstanceId: electronClientIdentities.primaryClientInstanceId };
@@ -470,11 +564,11 @@ async function handleAppViewControl(
     if (role !== "primary") {
       throw new Error("Only the primary editor may open the second editor");
     }
-    if (!secondaryEditorRegistry || !payload || typeof payload !== "object") {
+    if (!editors || !payload || typeof payload !== "object") {
       throw new Error("Secondary editor host is unavailable");
     }
     const request = payload as Record<string, unknown>;
-    const presentation = await secondaryEditorRegistry.open(
+    const presentation = await editors.open(
       request.projectPath,
       request.path,
       request.historyTicket,
@@ -486,10 +580,10 @@ async function handleAppViewControl(
     if (role !== "primary") {
       throw new Error("Only the primary editor may synchronize the second editor project");
     }
-    if (!secondaryEditorRegistry || !payload || typeof payload !== "object") {
+    if (!editors || !payload || typeof payload !== "object") {
       throw new Error("Secondary editor host is unavailable");
     }
-    const presentation = await secondaryEditorRegistry.syncProject(
+    const presentation = await editors.syncProject(
       (payload as Record<string, unknown>).projectPath,
       (payload as Record<string, unknown>).directDock === true,
     );
@@ -499,64 +593,64 @@ async function handleAppViewControl(
     if (role !== "primary") {
       throw new Error("Only the primary editor may place the second editor");
     }
-    if (!secondaryEditorRegistry || !payload || typeof payload !== "object") {
+    if (!editors || !payload || typeof payload !== "object") {
       throw new Error("Secondary editor host is unavailable");
     }
     const request = payload as Record<string, unknown>;
-    secondaryEditorRegistry.place(request.bounds, request.visible);
+    editors.place(request.bounds, request.visible);
     return { ok: true };
   }
   if (command === "set_second_editor_dock_size") {
     if (role !== "primary") {
       throw new Error("Only the primary editor may resize the second editor");
     }
-    if (!secondaryEditorRegistry || !payload || typeof payload !== "object") {
+    if (!editors || !payload || typeof payload !== "object") {
       throw new Error("Secondary editor host is unavailable");
     }
-    const presentation = await secondaryEditorRegistry.setDockSize(
+    const presentation = await editors.setDockSize(
       (payload as Record<string, unknown>).dockSize,
     );
     return { ok: true, presentation };
   }
   if (command === "set_second_editor_mode") {
-    if (!secondaryEditorRegistry || !payload || typeof payload !== "object") {
+    if (!editors || !payload || typeof payload !== "object") {
       throw new Error("Secondary editor host is unavailable");
     }
     const mode = String((payload as Record<string, unknown>).mode || "") as ElectronEditorSurfaceMode;
     if (!["closed", "docked", "collapsed", "detached"].includes(mode)) {
       throw new Error("Secondary editor mode is invalid");
     }
-    detachedSurfaceRegistry?.releasePanelOwners();
-    if (mode === "closed" && detachedSurfaceRegistry) {
-      for (const p of detachedSurfaceRegistry.panelSnapshot().panels) detachedSurfaceRegistry.panelAction("return", p.surfaceId, p.presentationId);
+    sidebar?.releasePanelOwners();
+    if (mode === "closed" && sidebar) {
+      for (const p of sidebar.panelSnapshot().panels) sidebar.panelAction("return", p.surfaceId, p.presentationId);
     }
-    const presentation = await secondaryEditorRegistry.setMode(mode);
+    const presentation = await editors.setMode(mode);
     return { ok: true, presentation };
   }
   if (command === "minimize_second_window" || command === "toggle_maximize_second_window") {
-    if (role !== "secondary" || !secondaryEditorRegistry?.controlDetached(event.sender, command)) {
+    if (role !== "secondary" || !editors?.controlDetached(event.sender, command)) {
       throw new Error("Second window is not detached");
     }
     return { ok: true };
   }
   if (command === "second_editor_ready") {
-    if (role !== "secondary" || !secondaryEditorRegistry?.handleReady(event.sender)) {
+    if (role !== "secondary" || !editors?.handleReady(event.sender)) {
       throw new Error("Rejected secondary editor ready signal");
     }
     return { ok: true };
   }
   if (command === "docked_editor_ready") {
-    if (role !== "primary" || !secondaryEditorRegistry?.dockedReady()) {
+    if (role !== "primary" || !editors?.dockedReady()) {
       throw new Error("Rejected docked editor ready signal");
     }
     return { ok: true };
   }
   if (command === "set_docked_editor_history") {
-    if (!secondaryEditorRegistry || !payload || typeof payload !== "object" || !("historical" in payload)
+    if (!editors || !payload || typeof payload !== "object" || !("historical" in payload)
         || typeof payload.historical !== "boolean" || payload.historical !== (role === "primary")) {
       throw new Error("Invalid historical presentation handoff");
     }
-    await secondaryEditorRegistry.setHistoricalDock(payload.historical);
+    await editors.setHistoricalDock(payload.historical);
     return { ok: true };
   }
   if (command === "set_projection_probe_enabled") {
@@ -566,8 +660,8 @@ async function handleAppViewControl(
     const request = payload && typeof payload === "object"
       ? payload as Record<string, unknown>
       : {};
-    const secondary = secondaryEditorRegistry
-      ? await secondaryEditorRegistry.setProjectionProbeEnabled(
+    const secondary = editors
+      ? await editors.setProjectionProbeEnabled(
           request.enabled === true,
           request.clear !== false,
         )
@@ -578,8 +672,8 @@ async function handleAppViewControl(
     if (role !== "primary") {
       throw new Error("Only the primary editor may inspect the projection probe");
     }
-    const secondary = secondaryEditorRegistry
-      ? await secondaryEditorRegistry.inspectProjectionProbe()
+    const secondary = editors
+      ? await editors.inspectProjectionProbe()
       : { available: false, role: "secondary", reason: "registry_unavailable" };
     return { ok: true, secondary };
   }
@@ -642,8 +736,8 @@ async function handleAppViewControl(
     return { ok: true };
   }
   if (command === "request_detached_menu" || command === "show_detached_menu" || command === "select_detached_menu") {
-    const secondary = secondaryEditorRegistry?.detachedContents;
-    if (!secondary || !appView || !payload || typeof payload !== "object" || !("token" in payload)
+    const secondary = editors?.detachedContents;
+    if (!secondary || !primaryView || !payload || typeof payload !== "object" || !("token" in payload)
       || typeof payload.token !== "string" || !/^[a-zA-Z0-9-]{1,64}$/.test(payload.token))
       throw new Error("Invalid detached menu request");
     if (command === "show_detached_menu") {
@@ -655,11 +749,11 @@ async function handleAppViewControl(
       if (command === "request_detached_menu") {
         if (!("menu" in payload) || typeof payload.menu !== "string" || !["file","edit","editor","view"].includes(payload.menu))
           throw new Error("Unknown detached menu");
-        appView.webContents.send("te2-desktop:detached-menu", payload.menu, payload.token);
+        primaryView.webContents.send("te2-desktop:detached-menu", payload.menu, payload.token);
       } else {
         if (!("id" in payload) || typeof payload.id !== "string" || !/^item:[0-9]+$/.test(payload.id))
           throw new Error("Unknown detached menu selection");
-        appView.webContents.send("te2-desktop:detached-menu-action", payload.token, payload.id);
+        primaryView.webContents.send("te2-desktop:detached-menu-action", payload.token, payload.id);
       }
     }
     return;
@@ -668,11 +762,11 @@ async function handleAppViewControl(
     const request = validateElectronSidebarMenuRequest(payload);
     const contents = event.sender;
     const secondary = role === "secondary";
-    const window = secondary ? secondaryEditorRegistry?.ownerWindow(contents) : mainWindow;
+    const window = secondary ? editors?.ownerWindow(contents) : ownerWindowForApp;
     if (!window || window.isDestroyed()) {
       throw new Error("Sidebar menu host is unavailable");
     }
-    const bounds = secondary ? secondaryEditorRegistry?.panelHostBounds() : appViewBounds();
+    const bounds = secondary ? editors?.panelHostBounds() : boundsForOwner();
     if (!bounds) throw new Error("Editor menu host is unavailable");
     const zoom = Math.max(0.25, contents.getZoomFactor());
     const x = Math.max(
@@ -711,55 +805,55 @@ async function handleAppViewControl(
   }
   if (command === "place_sidebar_surface") {
     const request = validateElectronSidebarSurfacePlaceRequest(payload);
-    if (!detachedSurfaceRegistry) {
+    if (!sidebar) {
       throw new Error("Sidebar surface host is unavailable");
     }
-    return await detachedSurfaceRegistry.place(
+    return await sidebar.place(
       request.descriptor,
       request.bounds,
       request.visible,
     );
   }
-  if (command === "secondary_panel_snapshot") return detachedSurfaceRegistry?.panelSnapshot() ?? { panels: [], active: "" };
+  if (command === "secondary_panel_snapshot") return sidebar?.panelSnapshot() ?? { panels: [], active: "" };
   if (command === "secondary_panel_action") {
-    if (!detachedSurfaceRegistry || !secondaryEditorRegistry || !payload || typeof payload !== "object" || !("action" in payload))
+    if (!sidebar || !editors || !payload || typeof payload !== "object" || !("action" in payload))
       throw new Error("Secondary panel host unavailable");
     const action = payload.action;
-    if (action === "files") { detachedSurfaceRegistry.selectFiles(); return; }
+    if (action === "files") { sidebar.selectFiles(); return; }
     if (action === "menu") {
       const ref = validateElectronSidebarSurfaceReference(payload);
-      const registry = detachedSurfaceRegistry;
+      const registry = sidebar;
       const matches = () => registry.panelSnapshot().panels.some(p => p.surfaceId === ref.surfaceId && p.presentationId === ref.presentationId);
       if (!matches()) return;
       Menu.buildFromTemplate([
         {label: "Return to sidebar", click: () => { if (matches()) registry.panelAction("return", ref.surfaceId, ref.presentationId || "", true); }},
         {label: "Close panel", click: () => registry.requestPanelClose(ref.surfaceId, ref.presentationId || "")},
-      ]).popup({window: BrowserWindow.fromWebContents(event.sender) ?? mainWindow ?? undefined});
+      ]).popup({window: BrowserWindow.fromWebContents(event.sender) ?? ownerWindowForApp ?? undefined});
       return;
     }
     if (action !== "select" && action !== "return" && !(action === "transfer" && role === "primary"))
       throw new Error("Invalid secondary panel action");
     const ref = validateElectronSidebarSurfaceReference(payload);
-    if (action === "transfer") await secondaryEditorRegistry.revealPanelHost();
-    detachedSurfaceRegistry.panelAction(action, ref.surfaceId, ref.presentationId || "", true);
+    if (action === "transfer") await editors.revealPanelHost();
+    sidebar.panelAction(action, ref.surfaceId, ref.presentationId || "", true);
     return;
   }
   if (command === "secondary_panel_placement") {
-    if (!secondaryEditorRegistry || !detachedSurfaceRegistry || !payload || typeof payload !== "object" ||
+    if (!editors || !sidebar || !payload || typeof payload !== "object" ||
         !("bounds" in payload) || !payload.bounds || typeof payload.bounds !== "object") throw new Error("Invalid panel bounds");
-    if (secondaryEditorRegistry.nativePanelHost !== (role === "secondary")) return;
+    if (editors.nativePanelHost !== (role === "secondary")) return;
     const ref = validateElectronSidebarSurfaceReference(payload);
     const b = payload.bounds;
     if (!("x" in b && "y" in b && "width" in b && "height" in b) ||
         typeof b.x !== "number" || typeof b.y !== "number" || typeof b.width !== "number" || typeof b.height !== "number" ||
         ![b.x,b.y,b.width,b.height].every(Number.isFinite)) throw new Error("Invalid panel coordinates");
-    const owner = role === "secondary" ? secondaryEditorRegistry.ownerWindow(event.sender) : mainWindow;
+    const owner = role === "secondary" ? editors.ownerWindow(event.sender) : ownerWindowForApp;
     if (!owner) return;
-    const base = role === "secondary" ? secondaryEditorRegistry.panelHostBounds() : appViewBounds();
+    const base = role === "secondary" ? editors.panelHostBounds() : boundsForOwner();
     const zoom = event.sender.getZoomFactor();
     const x = Math.max(0, Math.min(base.width, Math.round(b.x * zoom)));
     const y = Math.max(0, Math.min(base.height, Math.round(b.y * zoom)));
-    detachedSurfaceRegistry.placePanel(ref.surfaceId, ref.presentationId || "", {
+    sidebar.placePanel(ref.surfaceId, ref.presentationId || "", {
       x: base.x+x, y: base.y+y, width: Math.max(0, Math.min(base.width-x, Math.round(b.width*zoom))),
       height: Math.max(0, Math.min(base.height-y, Math.round(b.height*zoom))),
     }, owner);
@@ -767,15 +861,15 @@ async function handleAppViewControl(
   }
   if (command === "detach_sidebar_surface") {
     const request = validateElectronSidebarSurfaceDetachRequest(payload);
-    if (!detachedSurfaceRegistry) {
+    if (!sidebar) {
       throw new Error("Detached Sidebar surface host is unavailable");
     }
-    return detachedSurfaceRegistry.detach(request.descriptor, request.focus);
+    return sidebar.detach(request.descriptor, request.focus);
   }
   if (command === "focus_sidebar_surface") {
     const reference = validateElectronSidebarSurfaceReference(payload);
     return {
-      ok: detachedSurfaceRegistry?.focus(
+      ok: sidebar?.focus(
         reference.surfaceId,
         reference.presentationId,
       ) || false,
@@ -784,7 +878,7 @@ async function handleAppViewControl(
   if (command === "refresh_sidebar_surface") {
     const reference = validateElectronSidebarSurfaceReference(payload);
     return {
-      ok: detachedSurfaceRegistry?.refresh(
+      ok: sidebar?.refresh(
         reference.surfaceId,
         reference.presentationId,
       ) || false,
@@ -792,7 +886,7 @@ async function handleAppViewControl(
   }
   if (command === "close_sidebar_surface") {
     const reference = validateElectronSidebarSurfaceReference(payload);
-    detachedSurfaceRegistry?.close(
+    sidebar?.close(
       reference.surfaceId,
       reference.presentationId,
       true,
@@ -801,7 +895,7 @@ async function handleAppViewControl(
   }
   if (command === "reconcile_sidebar_surfaces") {
     const request = validateElectronSidebarSurfaceReconcileRequest(payload);
-    detachedSurfaceRegistry?.reconcile(request.surfaceIds);
+    sidebar?.reconcile(request.surfaceIds);
     return { ok: true };
   }
   if (command === "reload") {
@@ -815,8 +909,9 @@ async function handleAppViewControl(
   }
   const contents = event.sender;
   setImmediate(() => {
-    if (appView?.webContents === contents && !contents.isDestroyed()) {
-      sendToShell("te2-desktop:steer", "home");
+    if (primaryView?.webContents === contents && !contents.isDestroyed()) {
+      if (child) child.window.close();
+      else if (appView === primaryView) sendToShell("te2-desktop:steer", "home");
     }
   });
   return { ok: true };
@@ -836,7 +931,7 @@ function installContextMenu(
   });
 }
 
-function createAppView(): WebContentsView {
+function createAppView(child?: BrowserWindow): WebContentsView {
   const view = new WebContentsView({
     webPreferences: {
       preload: resolve(app.getAppPath(), "dist", "app-view-preload.cjs"),
@@ -852,7 +947,7 @@ function createAppView(): WebContentsView {
     trustedFrameworkContents.delete(view.webContents);
   });
   view.webContents.setZoomFactor(settings.zoomLevel);
-  installContextMenu(view.webContents);
+  installContextMenu(view.webContents, child);
   view.webContents.on("dom-ready", () => {
     void view.webContents.insertCSS(APP_NATIVE_STYLE, { cssOrigin: "user" }).catch((error) => {
       console.error(`[te2-desktop] Failed to install app chrome CSS: ${errorMessage(error)}`);
@@ -860,15 +955,20 @@ function createAppView(): WebContentsView {
     void installChromiumScrollbars(view.webContents, "app-view");
   });
 
-  const notify = () => sendNavigation(view.webContents);
-  view.webContents.on("will-navigate", () => {
-    detachedSurfaceRegistry?.suspendEmbedded();
-    closeSurfaceWindows();
+  const notify = () => sendNavigation(view.webContents, child ?? mainWindow);
+  const sidebar = () => child ? appWindows.get(child.webContents)?.registries.sidebar : detachedSurfaceRegistry;
+  view.webContents.on("will-navigate", (event, url) => {
+    if (child && new URL(url).origin !== relay.browserOrigin) {
+      event.preventDefault();
+      return;
+    }
+    sidebar()?.suspendEmbedded();
+    closeSurfaceWindows(child ?? mainWindow);
     dialogHost?.closeForOwner(view.webContents);
   });
   view.webContents.on("did-navigate", notify);
   view.webContents.on("did-navigate-in-page", () => {
-    closeSurfaceWindows();
+    closeSurfaceWindows(child ?? mainWindow);
     dialogHost?.closeForOwner(view.webContents);
     notify();
   });
@@ -896,8 +996,8 @@ function createAppView(): WebContentsView {
     }
   });
   view.webContents.on("render-process-gone", (_event, details) => {
-    detachedSurfaceRegistry?.suspendEmbedded();
-    closeSurfaceWindows();
+    sidebar()?.suspendEmbedded();
+    closeSurfaceWindows(child ?? mainWindow);
     dialogHost?.closeForOwner(view.webContents);
     console.error(`[te2-desktop] App renderer exited: ${details.reason}`);
   });
@@ -906,14 +1006,14 @@ function createAppView(): WebContentsView {
       if (!window.isDestroyed()) window.close();
       return;
     }
-    registerModalSurface(window);
+    registerModalSurface(window, child ?? mainWindow);
   });
   view.webContents.setWindowOpenHandler(({ url, frameName }) => {
     if (url === "about:blank" && frameName === "te2-modal-surface") {
       return {
         action: "allow",
         outlivesOpener: false,
-        overrideBrowserWindowOptions: modalSurfaceOptions(),
+        overrideBrowserWindowOptions: modalSurfaceOptions(child ?? mainWindow),
       };
     }
     try {
@@ -955,7 +1055,8 @@ function installFrameworkPermissionPolicy(): void {
 }
 
 function handleDetachedSurfaceReady(event: IpcMainEvent): void {
-  if (!detachedSurfaceRegistry?.handleShellReady(event.sender)) {
+  if (!detachedSurfaceRegistry?.handleShellReady(event.sender) &&
+      ![...appWindows.values()].some(child => child.registries.sidebar.handleShellReady(event.sender))) {
     console.warn("[te2-desktop] Rejected detached surface ready event");
   }
 }
@@ -971,20 +1072,25 @@ function handleDetachedSurfaceAction(
     console.warn(`[te2-desktop] Rejected detached surface action: ${errorMessage(error)}`);
     return;
   }
-  if (!detachedSurfaceRegistry?.handleShellAction(event.sender, action)) {
+  if (!detachedSurfaceRegistry?.handleShellAction(event.sender, action) &&
+      ![...appWindows.values()].some(child => child.registries.sidebar.handleShellAction(event.sender, action))) {
     console.warn("[te2-desktop] Rejected detached surface action sender");
   }
 }
 
-async function navigateApp(rawUrl: string): Promise<{ url: string }> {
+async function navigateApp(rawUrl: string): Promise<{ url: string; focused?: boolean }> {
   const target = new URL(rawUrl, `${relay.browserOrigin}/`);
   if (target.origin !== relay.browserOrigin || !/^https?:$/.test(target.protocol)) {
     throw new Error("Framework app navigation must use the desktop relay origin");
   }
+  const id = target.pathname.match(/^\/app\/([\w.-]+)(?:\/|$)/)?.[1] ||
+    (target.pathname === "/app" ? target.searchParams.get("app_id") : "") || "";
+  if (focusExistingApp(id)) return { url: target.href, focused: true };
   target.searchParams.set("gv_native", "1");
   target.searchParams.set("te2_framework_origin", configuredFrameworkOrigin);
   closeAppView();
   appView = createAppView();
+  primaryAppId = id;
   mainWindow?.contentView.addChildView(appView);
   resizeAppView();
   syncAppViewCorners();
@@ -1148,23 +1254,35 @@ async function saveLocalFrameworkConfiguration(
   return { config: localFrameworkConfig, state, appliesAfterRestart };
 }
 
-async function viewAction(params: Record<string, unknown>): Promise<Record<string, unknown>> {
+async function viewAction(params: Record<string, unknown>, child?: AppShell): Promise<Record<string, unknown>> {
+  const target = child?.view ?? appView;
   const action = String(params.action || "");
-  if (action === "home") closeAppView();
-  else if (action === "devtools") {
-    toggleDetachedDevTools(settings.showDevToolsButton, appView?.webContents ?? mainWindow?.webContents);
+  if (action === "home" && child) {
+    child.window.close();
+    mainWindow?.show();
+    mainWindow?.focus();
   }
-  else if (action === "back" && appView?.webContents.navigationHistory.canGoBack()) {
-    appView.webContents.navigationHistory.goBack();
-  } else if (action === "forward" && appView?.webContents.navigationHistory.canGoForward()) {
-    appView.webContents.navigationHistory.goForward();
-  } else if (action === "reload") appView?.webContents.reloadIgnoringCache();
+  else if (action === "home") closeAppView();
+  else if (action === "devtools") {
+    toggleDetachedDevTools(settings.showDevToolsButton, target?.webContents ?? mainWindow?.webContents);
+  }
+  else if (action === "back" && target?.webContents.navigationHistory.canGoBack()) {
+    target.webContents.navigationHistory.goBack();
+  } else if (action === "forward" && target?.webContents.navigationHistory.canGoForward()) {
+    target.webContents.navigationHistory.goForward();
+  } else if (action === "reload") target?.webContents.reloadIgnoringCache();
   else if (action === "recents") {
-    await appView?.webContents.executeJavaScript(
+    await target?.webContents.executeJavaScript(
       'document.getElementById("btn-recents")?.click()',
       true,
     );
   } else if (action === "set_zoom") {
+    if (child) {
+      const zoomLevel = validZoom(params.zoomLevel);
+      child.view.webContents.setZoomFactor(zoomLevel);
+      child.registries.secondary.setZoomFactor(zoomLevel);
+      return { zoomLevel };
+    }
     settings = await writeDesktopSettings({
       ...settings,
       zoomLevel: validZoom(params.zoomLevel),
@@ -1183,8 +1301,8 @@ function sessionError(error: unknown) {
 
 const androidSystemSettings = androidSettings(process.platform, app as Electron.App & Parameters<typeof androidSettings>[1], url => shell.openExternal(url));
 
-function registerModalSurface(window: BrowserWindow): void {
-  surfaceWindows.add(window);
+function registerModalSurface(window: BrowserWindow, owner = mainWindow): void {
+  surfaceWindows.set(window, owner);
   window.setMenu(null);
   void installChromiumScrollbars(window.webContents, "modal");
   installContextMenu(window.webContents);
@@ -1196,10 +1314,10 @@ function registerModalSurface(window: BrowserWindow): void {
   window.on("closed", () => surfaceWindows.delete(window));
 }
 
-function modalSurfaceOptions(): Electron.BrowserWindowConstructorOptions {
-  const [mainWidth, mainHeight] = mainWindow?.getContentSize() || [1000, 760];
+function modalSurfaceOptions(owner = mainWindow): Electron.BrowserWindowConstructorOptions {
+  const [mainWidth, mainHeight] = owner?.getContentSize() || [1000, 760];
   return {
-    parent: mainWindow || undefined,
+    parent: owner || undefined,
     ...DESKTOP_MODAL_WINDOW_POLICY,
     frame: false,
     show: true,
@@ -1312,6 +1430,10 @@ async function nativeRequest(
     return localFrameworkController.useLocal();
   }
   if (method === "pick_app_zip") return pickAppZip();
+  if (method === "focus_app_window") {
+    if (params.origin !== configuredFrameworkOrigin) throw new Error("Host changed. Refresh the launcher.");
+    return typeof params.id === "string" && focusExistingApp(params.id);
+  }
   if (method === "uninstall_app" || method === "open_app_window") {
     const { id, origin } = params;
     if (origin !== configuredFrameworkOrigin || typeof id !== "string" || !/^[A-Za-z0-9][A-Za-z0-9._-]*$/.test(id)) {
@@ -1320,23 +1442,10 @@ async function nativeRequest(
     if (method === "uninstall_app") {
       return frameworkRequest({path: `/api/apps/${id}/uninstall`, method:"POST", body:{confirm:id}}, undefined, true);
     }
+    if (focusExistingApp(id)) return {ok:true};
     await frameworkRequest({path: `/api/apps/${id}/open`, method:"POST", body:{params:{}}});
     if (origin !== configuredFrameworkOrigin) throw new Error("Host changed. Refresh the launcher.");
-    const child = new BrowserWindow({
-      width: 1080, height: 760, autoHideMenuBar: true, backgroundColor: "#131520",
-      webPreferences: {sandbox:true, contextIsolation:true, nodeIntegration:false},
-    });
-    appWindows.add(child);
-    child.once("closed", () => appWindows.delete(child));
-    child.setMenu(null);
-    installContextMenu(child.webContents);
-    child.webContents.setWindowOpenHandler(() => ({action:"deny"}));
-    child.webContents.on("will-navigate", (event, url) => {
-      if (new URL(url).origin !== relay.browserOrigin) event.preventDefault();
-    });
-    try {
-      await child.loadURL(`${relay.browserOrigin}/app/${id}?gv_native=1`);
-    } catch (error) { if (!child.isDestroyed()) child.destroy(); throw error; }
+    if (!focusExistingApp(id)) await openAppShell(id);
     return {ok:true};
   }
   if (method === "install_app_zip") {
@@ -1362,17 +1471,7 @@ async function nativeRequest(
   }
   if (method === "navigate_app") return navigateApp(String(params.url || ""));
   if (method === "view_action") return viewAction(params);
-  if (method === "window_control") {
-    const action = String(params.action || "");
-    if (action === "minimize") mainWindow?.minimize();
-    else if (action === "toggle_maximize") {
-      if (mainWindow?.isMaximized()) mainWindow.unmaximize();
-      else mainWindow?.maximize();
-      return { maximized: Boolean(mainWindow?.isMaximized()) };
-    } else if (action === "close") mainWindow?.close();
-    else throw new Error("Unsupported window control");
-    return {};
-  }
+  if (method === "window_control") return controlWindow(mainWindow, params);
   if (method === "set_window_title") {
     mainWindow?.setTitle(String(params.title || "TE2 Desktop"));
     return {};
@@ -1380,7 +1479,87 @@ async function nativeRequest(
   throw new Error(`Unknown native method: ${method}`);
 }
 
-function createMainWindow(): BrowserWindow {
+function controlWindow(owner: BrowserWindow | null, params: Record<string, unknown>) {
+  const action = String(params.action || "");
+  if (action === "minimize") owner?.minimize();
+  else if (action === "toggle_maximize") {
+    if (owner?.isMaximized()) owner.unmaximize();
+    else owner?.maximize();
+    return { maximized: Boolean(owner?.isMaximized()) };
+  } else if (action === "close") owner?.close();
+  else throw new Error("Unsupported window control");
+  return {};
+}
+
+function layoutAppShell({window, view, height, registries}: AppShell): void {
+  if (window.isDestroyed() || view.webContents.isDestroyed()) return;
+  const [width, total] = window.getContentSize();
+  view.setBounds({x: 0, y: height, width, height: Math.max(0, total - height)});
+  registries.secondary.layout();
+  registries.sidebar.layoutEmbedded();
+  if (process.platform === "linux") view.setBorderRadius(window.isMaximized() || window.isFullScreen() ? 0 : 8);
+}
+
+async function openAppShell(id: string): Promise<void> {
+  const window = createShellWindow();
+  const shell = window.webContents;
+  const view = createAppView(window);
+  const registries = createRegistries(window, () => view.webContents.isDestroyed() ? null : view,
+    () => view.getBounds(), () => layoutAppShell(child));
+  const child: AppShell = { window, view, id, height: shellHeaderHeight, registries };
+  appWindows.set(shell, child);
+  window.once("closed", () => {
+    appWindows.delete(shell);
+    closeSurfaceWindows(window);
+    dialogHost?.closeForOwner(view.webContents);
+    registries.sidebar.closeAll(false);
+    registries.secondary.closeAll();
+    if (id === "code_te2") runProfileRuntime?.clear();
+    if (!view.webContents.isDestroyed()) view.webContents.close();
+  });
+  const layout = () => layoutAppShell(child);
+  window.on("resize", layout);
+  window.on("maximize", layout);
+  window.on("unmaximize", layout);
+  window.on("enter-full-screen", layout);
+  window.on("leave-full-screen", layout);
+  shell.on("will-navigate", event => event.preventDefault());
+  try {
+    await window.loadURL(`${SHELL_SCHEME}://${SHELL_HOST}/index.html?appWindow=1`);
+    window.contentView.addChildView(view);
+    layout();
+    window.show();
+    const url = new URL(`/app/${id}`, relay.browserOrigin);
+    url.searchParams.set("gv_native", "1");
+    url.searchParams.set("te2_framework_origin", configuredFrameworkOrigin);
+    await view.webContents.loadURL(url.href);
+  } catch (error) {
+    if (window.isDestroyed()) return;
+    window.destroy();
+    throw error;
+  }
+}
+
+async function childRequest(child: AppShell, method: NativeRequestMethod, params: Record<string, unknown>): Promise<unknown> {
+  switch (method) {
+    case "window_control": return controlWindow(child.window, params);
+    case "view_action": return viewAction(params, child);
+    case "framework_request":
+      if (params.method === "POST" && params.path === `/api/apps/${child.id}/quit`) {
+        return frameworkRequest({path: params.path, method: "POST"});
+      }
+      break;
+    case "get_settings":
+    case "get_browser_framework_origin":
+    case "get_framework_status":
+    case "get_asset_status":
+    case "update_assets":
+      return nativeRequest(method, params);
+  }
+  throw new Error("Unsupported app window action");
+}
+
+function createShellWindow(): BrowserWindow {
   const window = new BrowserWindow({
     title: "TE2 Desktop",
     width: 1360,
@@ -1398,6 +1577,13 @@ function createMainWindow(): BrowserWindow {
       sandbox: true,
     },
   });
+  window.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
+  installContextMenu(window.webContents);
+  return window;
+}
+
+function createMainWindow(): BrowserWindow {
+  const window = createShellWindow();
   if (process.platform === "linux") {
     window.on("maximize", syncAppViewCorners);
     window.on("unmaximize", syncAppViewCorners);
@@ -1413,8 +1599,6 @@ function createMainWindow(): BrowserWindow {
   });
   window.on("closed", () => { mainWindow = null; });
   window.webContents.on("did-finish-load", () => window.show());
-  window.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
-  installContextMenu(window.webContents);
   return window;
 }
 
@@ -1533,61 +1717,19 @@ async function main(): Promise<void> {
   installFrameworkPermissionPolicy();
 
   mainWindow = createMainWindow();
-  secondaryEditorRegistry = new SecondaryEditorRegistry({
-    releasePanelOwners: () => detachedSurfaceRegistry?.releasePanelOwners(),
-    getAppPath: () => app.getAppPath(),
-    getMainWindow: () => mainWindow,
-    getAppViewBounds: appViewBounds,
-    getAppZoomFactor: () => appView?.webContents.getZoomFactor() || 1,
-    getConfiguredFrameworkOrigin: () => configuredFrameworkOrigin,
-    getRelayOrigin: () => relay.browserOrigin,
-    getZoomFactor: () => settings.zoomLevel,
-    frameworkPartition: ELECTRON_FRAMEWORK_PARTITION,
-    registerContents: (contents) => trustedFrameworkContents.add(contents),
-    unregisterContents: (contents) => trustedFrameworkContents.delete(contents),
-    installContextMenu: (contents, owner) => installContextMenu(contents, owner),
-    installScrollbars: (contents) => installChromiumScrollbars(contents, "secondary-editor"),
-    installAppChrome: async (contents) => {
-      await contents.insertCSS(APP_NATIVE_STYLE, { cssOrigin: "user" });
-    },
-    closeDialogs: (contents) => dialogHost?.closeForOwner(contents),
-    publishPresentation: (command) => {
-      const contents = appView?.webContents;
-      if (contents && !contents.isDestroyed()) {
-        contents.send("te2-desktop:second-editor-command", command);
-      }
-    },
-    layoutPrimary: resizeAppView,
-  });
-  detachedSurfaceRegistry = new DetachedSidebarSurfaceRegistry({
-    toggleInspector: async target => toggleDetachedDevTools(true, target),
-    panelsChanged: state => {
-      appView?.webContents.send("te2-desktop:secondary-panels", state);
-      secondaryEditorRegistry?.publishPanels(state);
-    },
-    getAppPath: () => app.getAppPath(),
-    getAppContents: () => appView?.webContents || null,
-    getMainWindow: () => mainWindow,
-    getAppViewBounds: appViewBounds,
-    getAppZoomFactor: () => appView?.webContents.getZoomFactor() || 1,
-    getRelayOrigin: () => relay.browserOrigin,
-    shellUrl: `${SHELL_SCHEME}://${SHELL_HOST}/surface/index.html`,
-    frameworkPartition: ELECTRON_FRAMEWORK_PARTITION,
-    registerTrustedContents: (contents) => trustedFrameworkContents.add(contents),
-    unregisterTrustedContents: (contents) => trustedFrameworkContents.delete(contents),
-    installContextMenu: (contents, owner) => installContextMenu(contents, owner),
-    installScrollbars: (contents) => installChromiumScrollbars(contents, "surface"),
-    injectRunProfileFrame: async (frame) => {
-      await runProfileRuntime?.injectFrame(frame);
-    },
-  });
+  const primary = createRegistries(mainWindow, () => appView, appViewBounds, resizeAppView);
+  secondaryEditorRegistry = primary.secondary;
+  detachedSurfaceRegistry = primary.sidebar;
   dialogHost = new DesktopDialogHost({
     getMainWindow: () => mainWindow,
     getAppContents: () => appView?.webContents || null,
     isTrustedAppContents: (contents) =>
-      secondaryEditorRegistry?.ownsContents(contents) === true,
-    getOwnerWindow: (contents) =>
-      secondaryEditorRegistry?.ownerWindow(contents) || mainWindow,
+      !!childFor(contents) || secondaryEditorRegistry?.ownsContents(contents) === true,
+    getOwnerWindow: (contents) => {
+      const child = childFor(contents);
+      return child ? child.registries.secondary.ownerWindow(contents) || child.window :
+        secondaryEditorRegistry?.ownerWindow(contents) || mainWindow;
+    },
     getRelayOrigin: () => relay.browserOrigin,
     getAppPath: () => app.getAppPath(),
     shellUrl: `${SHELL_SCHEME}://${SHELL_HOST}/dialog/index.html`,
@@ -1600,6 +1742,10 @@ async function main(): Promise<void> {
   ipcMain.handle(
     "te2-desktop:native-request",
     (event, method: NativeRequestMethod, params: Record<string, unknown> = {}) => {
+      const child = appWindows.get(event.sender);
+      if (child && event.senderFrame === event.sender.mainFrame) {
+        return settleNativeRequest(() => childRequest(child, method, params));
+      }
       if (!mainWindow || event.sender !== mainWindow.webContents) {
         throw new Error("Rejected desktop request from an untrusted renderer");
       }

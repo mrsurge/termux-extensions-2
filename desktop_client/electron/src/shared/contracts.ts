@@ -124,6 +124,7 @@ export type NativeRequestMethod =
   | "pick_app_zip"
   | "uninstall_app"
   | "open_app_window"
+  | "focus_app_window"
   | "install_app_zip"
   | "get_framework_status"
   | "get_fws_status"

@@ -85,6 +85,10 @@ function renderApps(root, host, payload) {
       launch.disabled = true;
       try {
         const result = await host.openApp(app.id);
+        if (result?.focused) {
+          launch.disabled = false;
+          return;
+        }
         if (!result?.url) throw new Error("App open response is missing a URL");
         host.navigate(result.url);
       } catch (error) {

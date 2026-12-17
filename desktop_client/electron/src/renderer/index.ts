@@ -43,6 +43,7 @@ const zoomIn = document.querySelector("#zoom-in") as HTMLButtonElement;
 const toastElement = document.querySelector("#native-toast") as HTMLElement;
 const frameworkOffline = document.querySelector("#framework-offline") as HTMLButtonElement;
 
+const appWindow = new URLSearchParams(location.search).has("appWindow");
 const FRAMEWORK_STATUS_POLL_MS = 5_000;
 
 type FrameworkStatus = {
@@ -187,12 +188,15 @@ function appIdFromCurrentUrl(): string | null {
 async function showApp(rawUrl: string): Promise<void> {
   const url = new URL(rawUrl);
   url.searchParams.set("gv_native", "1");
-  currentUrl = url;
-  launcherView.hidden = true;
-  document.body.dataset.appOpen = "true";
-  startFrameworkStatusPoll();
   try {
-    await bridge.request("navigate_app", { url: url.href });
+    const result: unknown = await bridge.request("navigate_app", { url: url.href });
+    if (result && typeof result === "object" && "focused" in result && result.focused) return;
+    if (!currentUrl) {
+      currentUrl = url;
+      launcherView.hidden = true;
+      document.body.dataset.appOpen = "true";
+      startFrameworkStatusPoll();
+    }
   } catch (error) {
     showHome();
     throw error;
@@ -201,6 +205,10 @@ async function showApp(rawUrl: string): Promise<void> {
 
 function showHome(): void {
   stopFrameworkStatusPoll();
+  if (appWindow) {
+    runUiTask(bridge.request("view_action", { action: "home" }));
+    return;
+  }
   currentUrl = null;
   frameworkOnline = null;
   syncFrameworkOfflineControl();
@@ -340,7 +348,8 @@ document.querySelector("#close-window")?.addEventListener(
 const deferLauncherBoot = settings.startLocalFrameworkOnLaunch
   && settings.autostart
   && Boolean(settings.preferredAppId.trim());
-if (!deferLauncherBoot) launcherView.src = "./android_shell/index.html";
+if (appWindow) launcherView.hidden = true;
+else if (!deferLauncherBoot) launcherView.src = "./android_shell/index.html";
 const initialAssetStatus = await bridge.request("get_asset_status") as AssetStatus;
 setAssetBadge(initialAssetStatus.localVersion);
 renderZoom();

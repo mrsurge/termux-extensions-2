@@ -272,6 +272,10 @@ async function openApp(appId) {
   }
 
   const settings = await getSettings();
+  if (parentBridge && !platformBridge &&
+      await nativeRequest("focus_app_window", {id: appId, origin: getFrameworkOrigin(settings)})) {
+    return {focused: true};
+  }
   const browserOrigin = await getBrowserFrameworkOrigin(settings);
   const result = await frameworkRequest(
     `/api/apps/${encodeURIComponent(appId)}/open`,
