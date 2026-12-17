@@ -336,7 +336,7 @@ Documentation for contributors:
 ---
 
 ## License
-GPL-3.0 (see `gpl-3.0.md` in repository root)
+Code TE2 is part of TE2 and uses the [PolyForm Noncommercial License 1.0.0](../../../LICENSE).
 
 ## Author
 mrSurge (Termux Extensions 2 Team)
