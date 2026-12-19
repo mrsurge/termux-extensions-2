@@ -53,6 +53,19 @@ type FrameworkStatus = {
 };
 
 let settings = await bridge.request("get_settings") as DesktopShellSettings;
+const hosts = document.querySelector<HTMLButtonElement>("#hosts")!;
+function renderHost(): void {
+  const {frameworkHost, frameworkPort, frameworkBookmarks} = settings;
+  const current = frameworkBookmarks.find(b => b.frameworkHost === frameworkHost && b.frameworkPort === frameworkPort);
+  const address = frameworkHost + ":" + frameworkPort;
+  hosts.querySelector(".action-label")!.textContent = current?.name || address;
+  hosts.title = "Switch framework: " + address;
+}
+renderHost();
+hosts.addEventListener("click", () => {
+  const rect = hosts.getBoundingClientRect();
+  runUiTask(bridge.request("view_action", {action: "hosts", x: rect.left, y: rect.bottom}));
+});
 devToolsButton.hidden = settings.showDevToolsButton !== true;
 let browserFrameworkOrigin = (
   await bridge.request("get_browser_framework_origin") as { origin: string }
@@ -245,6 +258,7 @@ window.__te2DesktopNativeRequest = async (method, params = {}) => {
       browserFrameworkOrigin: string;
     };
     settings = saved.settings;
+    renderHost();
     devToolsButton.hidden = settings.showDevToolsButton !== true;
     browserFrameworkOrigin = saved.browserFrameworkOrigin;
   }
@@ -278,6 +292,10 @@ bridge.onLocalFrameworkState((state) => {
 });
 bridge.onSteer((action) => {
   if (action === "home") showHome();
+  if (action === "host-changed") runUiTask(bridge.request("get_settings").then(result => {
+    settings = result as DesktopShellSettings;
+    renderHost();
+  }));
 });
 bridge.onStatus((message) => toast(message));
 bridge.notifyReady();

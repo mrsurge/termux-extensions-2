@@ -142,7 +142,7 @@ export type AppNavigation = {
   canGoForward: boolean;
 };
 
-export type DesktopSteerAction = "home";
+export type DesktopSteerAction = "home" | "host-changed";
 
 export type DesktopBridge = {
   reportHeaderHeight(height: number): void;

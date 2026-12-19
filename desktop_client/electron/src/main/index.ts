@@ -1,5 +1,6 @@
 import { readFile, stat } from "node:fs/promises";
 import { focusAppOwner, findAppOwner } from "./app-window-owner";
+import { destinationPath } from "./host-switch";
 import { extname, isAbsolute, relative, resolve } from "node:path";
 
 import {
@@ -274,7 +275,7 @@ async function localShellResponse(request: Request): Promise<Response> {
   }
 }
 
-async function frameworkRequest(params: FrameworkRequestParams, zip?: {path: string; sha256?: string}, uninstall = false): Promise<unknown> {
+async function frameworkRequest(params: FrameworkRequestParams, zip?: {path: string; sha256?: string}, uninstall = false, origin = configuredFrameworkOrigin): Promise<unknown> {
   const method = String(params.method || "GET").toUpperCase();
   const path = String(params.path || "");
   if (method !== "GET" && method !== "POST") {
@@ -305,7 +306,7 @@ async function frameworkRequest(params: FrameworkRequestParams, zip?: {path: str
   }
   let response: Response;
   try {
-    response = await fetch(`${configuredFrameworkOrigin}${path}`, init);
+    response = await fetch(`${origin}${path}`, init);
   } catch (error) {
     throw frameworkConnectionError(error);
   }
@@ -1254,9 +1255,49 @@ async function saveLocalFrameworkConfiguration(
   return { config: localFrameworkConfig, state, appliesAfterRestart };
 }
 
+let switchingHost = false;
+async function switchHost(bookmark: DesktopFrameworkBookmarkView, child?: AppShell): Promise<void> {
+  const previous = configuredFrameworkOrigin;
+  if (switchingHost || previous === bookmark.frameworkBaseUrl) return;
+  switchingHost = true;
+  const source = child?.view ?? appView;
+  try {
+    const catalog = await frameworkRequest({path: "/api/apps/catalog"}, undefined, false, bookmark.frameworkBaseUrl);
+    if (previous !== configuredFrameworkOrigin || source !== (child?.view ?? appView) ||
+        source?.webContents.isDestroyed() || child?.window.isDestroyed()) return;
+    const path = destinationPath(catalog, child?.id ?? primaryAppId, source?.webContents.getURL() ?? "", relay.browserOrigin);
+    await saveConnection({...bookmark});
+    mainWindow?.show();
+    mainWindow?.focus();
+    sendToShell("te2-desktop:steer", "host-changed");
+    if (path) await navigateApp(path);
+    else sendToShell("te2-desktop:steer", "home");
+  } catch (error) {
+    if (configuredFrameworkOrigin !== previous) sendToShell("te2-desktop:steer", "home");
+    dialog.showErrorBox("Cannot switch to " + bookmark.name, errorMessage(error));
+  } finally {
+    switchingHost = false;
+  }
+}
+
 async function viewAction(params: Record<string, unknown>, child?: AppShell): Promise<Record<string, unknown>> {
   const target = child?.view ?? appView;
   const action = String(params.action || "");
+  if (action === "hosts") {
+    const { bookmarks } = frameworkBookmarksResult();
+    const items: MenuItemConstructorOptions[] = [];
+    for (const bookmark of bookmarks) {
+      items.push({
+        label: bookmark.name + " — " + bookmark.frameworkBaseUrl,
+        type: "checkbox", checked: bookmark.frameworkBaseUrl === configuredFrameworkOrigin,
+        click: () => void switchHost(bookmark, child),
+      });
+    }
+    if (!bookmarks.length) items.push({label: "No framework bookmarks", enabled: false});
+    Menu.buildFromTemplate(items).popup({window: child?.window ?? mainWindow ?? undefined,
+      x: Math.round(Number(params.x)), y: Math.round(Number(params.y))});
+    return {};
+  }
   if (action === "home" && child) {
     child.window.close();
     mainWindow?.show();

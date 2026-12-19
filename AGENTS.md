@@ -316,6 +316,8 @@ requested outcome.
 
 Don't do it with the `ask_user` mcp tool. This is all. You may do it with any other task.
 
+If you have access to the `get_user_input` tool... USE IT.
+
 ## Git
 
 Always push with commit, unless otherwise directed not to. Check for upstream commits and unconditionally (*without permission*) merge them before commiting/pushing. 
