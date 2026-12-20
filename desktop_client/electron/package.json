@@ -3,7 +3,7 @@
   "productName": "TE2 Desktop",
   "private": true,
   "license": "PolyForm-Noncommercial-1.0.0",
-  "version": "0.2.356",
+  "version": "0.2.357",
   "main": "dist/main.cjs",
   "scripts": {
     "build": "node build.mjs && node package.mjs",
