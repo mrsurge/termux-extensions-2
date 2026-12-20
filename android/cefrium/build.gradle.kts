@@ -51,8 +51,8 @@ android {
         applicationId = if (termuxConsumer) "com.termux.extensions.te2termux" else "com.termux.extensions.cefrium"
         minSdk = 29
         targetSdk = 34
-        versionCode = 20356
-        versionName = if (termuxConsumer) "1.0.8-r0.2.356-termux" else "1.0.8-r0.2.356-cefrium"
+        versionCode = if (termuxConsumer) 20356 else 20357
+        versionName = if (termuxConsumer) "1.0.8-r0.2.356-termux" else "1.0.8-r0.2.357-cefrium"
         buildConfigField("boolean", "TE2_TERMUX", termuxConsumer.toString())
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
