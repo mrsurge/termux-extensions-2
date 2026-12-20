@@ -35,8 +35,12 @@ class Paths:
         self.code_server_user_settings_path: Path = Path("/fixture/settings.json")
         self.code_server_extension_storage_dir: Path = Path("/fixture/storage")
         self.code_server_webview_reconstruction_dir: Path = Path("/fixture/reconstruction")
+        self.project_sidecars_dir: Path = Path("/fixture/sidecars")
 
 paths = Paths()
+
+def copilot_root() -> Path:
+    return Path("/fixture/copilot")
 
 def _project_hash(value: str) -> str:
     return str(hash(value))
