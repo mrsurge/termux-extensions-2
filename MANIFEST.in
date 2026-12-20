@@ -4,6 +4,8 @@ prune app/**/node_modules
 prune desktop_client/electron/build
 prune desktop_client/electron/dist
 prune desktop_client/electron/node_modules
+exclude desktop_client/electron/editor-assets.zip
+exclude desktop_client/electron/editor-assets.version
 exclude desktop_client/electron/*.heapsnapshot
 exclude desktop_client/electron/*.jsonl
 exclude desktop_client/electron/python-*.json

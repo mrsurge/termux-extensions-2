@@ -19,7 +19,7 @@ from wheel.bdist_wheel import bdist_wheel
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from scripts.stage_terminal_wheel import stage_terminal
 from app.release_runtime.code_te2 import validate_runtime
-from app.release_runtime.package_policy import development_asset, validate_wheel_size
+from app.release_runtime.package_policy import development_asset, validate_frontend_version, validate_wheel_size
 
 
 _RELEASE_ENVIRONMENT = (
@@ -116,6 +116,12 @@ class Te2BuildPy(build_py):
                 encoding="utf-8",
             )
             return
+        package_version = str(self.distribution.metadata.version or "").strip()
+        if not package_version:
+            raise SetupError("TE2 package version is unavailable during release wheel assembly")
+        validate_frontend_version(
+            Path(self.build_lib) / "app/apps/code_te2/static/version.txt", package_version,
+        )
         stage_terminal(Path(__file__).resolve().parent, terminal,
                        "android-arm64" if config.platform_tag == "android_24_arm64_v8a" else "linux-x64")
         binary_dir = package_root / "bin"
@@ -123,9 +129,6 @@ class Te2BuildPy(build_py):
         target = binary_dir / "te2-server"
         shutil.copy2(config.server, target)
         target.chmod(0o755)
-        package_version = str(self.distribution.metadata.version or "").strip()
-        if not package_version:
-            raise SetupError("TE2 package version is unavailable during release wheel assembly")
         try:
             validate_runtime(config.code_te2, package_version=package_version)
         except RuntimeError as exc:

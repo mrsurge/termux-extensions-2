@@ -41,3 +41,5 @@ worktrees/*
 .repo_memory.md
 .repo_memory_old.md
 OLD/
+/desktop_client/electron/editor-assets.zip
+/desktop_client/electron/editor-assets.version

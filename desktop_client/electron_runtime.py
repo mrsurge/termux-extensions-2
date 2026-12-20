@@ -50,7 +50,7 @@ SHARED_COMPONENT_DEPENDENCIES: Final = (
 )
 PACKAGE_JSON: Final = ELECTRON_SOURCE / "package.json"
 PACKAGE_LOCK: Final = ELECTRON_SOURCE / "package-lock.json"
-BOOTSTRAP_VERSION: Final = "te2-electron-source-v1"
+BOOTSTRAP_VERSION: Final = "te2-electron-source-v2"
 MINIMUM_NODE_VERSION: Final = (22, 12, 0)
 MINIMUM_FREE_BYTES: Final = 3 * 1024 * 1024 * 1024
 RUNTIME_MARKER: Final = ".te2-electron-runtime.json"
@@ -460,9 +460,16 @@ def _build_runtime(
     cache_base: Path,
     environ: Mapping[str, str] | None,
 ) -> None:
+    from desktop_client.asset_seed import write_seed
+
     workspace = cache_base / f".source.{os.getpid()}.{uuid.uuid4().hex}.tmp"
     try:
         electron_root = _copy_packaged_source(workspace)
+        try:
+            seed_version = write_seed(SOURCE_ROOT.parent, electron_root / "editor-assets.zip", _electron_version())
+        except (OSError, ValueError) as exc:
+            raise ElectronRuntimeError(f"Electron frontend seed failed: {exc}") from exc
+        (electron_root / "editor-assets.version").write_text(seed_version, encoding="utf-8")
         env = _toolchain_env(node_binary, cache_base, environ)
         _run_checked(
             [str(npm_binary), "ci", "--no-audit", "--no-fund"],

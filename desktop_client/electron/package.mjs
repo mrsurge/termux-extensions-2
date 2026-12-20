@@ -1,4 +1,4 @@
-import { chmod, writeFile } from "node:fs/promises";
+import { chmod, readFile, stat, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -8,6 +8,10 @@ const root = dirname(fileURLToPath(import.meta.url));
 const { arch, platform } = process;
 if (platform !== "linux" || (arch !== "x64" && arch !== "arm64")) {
   throw new Error(`TE2 desktop packaging requires Linux x64 or ARM64; got ${platform}/${arch}`);
+}
+if (!(await stat(join(root, "editor-assets.zip"))).isFile() ||
+    !(await readFile(join(root, "editor-assets.version"), "utf8")).trim()) {
+  throw new Error("Package requires editor-assets.zip and editor-assets.version at the app root");
 }
 const outputPaths = await packager({
   dir: root,

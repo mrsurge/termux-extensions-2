@@ -219,6 +219,19 @@ export class DesktopAssetManager {
     }
   }
 
+  // Called before the relay or OTA updater starts. The bundled archive is
+  // read-only and goes through the same staged validation as a download.
+  async seedFromArchive(bundle: string): Promise<void> {
+    const localVersion = await this.localVersion();
+    const version = (await readFile(join(dirname(bundle), "editor-assets.version"), "utf8")).trim();
+    if (!version) throw new Error("Bundled asset version is empty");
+    if (localVersion) {
+      const comparison = compareAssetVersions(version, localVersion);
+      if (comparison < 0 || (comparison === 0 && (await this.missingRequiredAsset()) === null)) return;
+    }
+    await this.installBundle(bundle, localVersion, version);
+  }
+
   contentType(path: string): string {
     return MIME_TYPES[extname(path).toLowerCase()] || "application/octet-stream";
   }
@@ -286,15 +299,8 @@ export class DesktopAssetManager {
 
   private async downloadAndInstall(baseUrl: string, localVersion: string | null): Promise<void> {
     const parent = dirname(this.assetRoot);
-    const leaf = this.assetRoot.split(sep).at(-1);
-    const staging = join(parent, `.${leaf}.staging`);
-    const backup = join(parent, `.${leaf}.backup`);
     const bundle = join(parent, `.desktop-assets-${process.pid}-${Date.now()}.zip`);
     await mkdir(parent, { recursive: true });
-    await Promise.all([
-      rm(staging, { recursive: true, force: true }),
-      rm(backup, { recursive: true, force: true }),
-    ]);
     try {
       const response = await fetch(new URL(ASSET_BUNDLE_PATH, `${baseUrl}/`), {
         headers: { Accept: "application/zip" },
@@ -304,10 +310,30 @@ export class DesktopAssetManager {
         throw new Error(`Asset download returned HTTP ${response.status}`);
       }
       await pipeline(Readable.fromWeb(response.body as never), createWriteStream(bundle));
+      await this.installBundle(bundle, localVersion);
+    } finally {
+      await rm(bundle, { force: true });
+    }
+  }
+
+  private async installBundle(bundle: string, localVersion: string | null, seedVersion?: string): Promise<void> {
+    const parent = dirname(this.assetRoot);
+    const leaf = this.assetRoot.split(sep).at(-1);
+    const staging = join(parent, `.${leaf}.staging`);
+    const backup = join(parent, `.${leaf}.backup`);
+    await mkdir(parent, { recursive: true });
+    await Promise.all([
+      rm(staging, { recursive: true, force: true }),
+      rm(backup, { recursive: true, force: true }),
+    ]);
+    try {
       await mkdir(staging, { recursive: true });
       await extractZip(bundle, staging);
       const stagedVersion = await this.localVersion(staging);
       if (!stagedVersion) throw new Error("Asset bundle is missing version.txt");
+      if (seedVersion !== undefined && seedVersion !== stagedVersion) {
+        throw new Error(`Bundled asset version ${stagedVersion} does not match ${seedVersion}`);
+      }
       const missing = await this.missingRequiredAsset(staging);
       if (missing) throw new Error(`Asset bundle is missing required file: ${missing}`);
       if (localVersion && compareAssetVersions(stagedVersion, localVersion) < 0) {
@@ -331,7 +357,6 @@ export class DesktopAssetManager {
       await rm(backup, { recursive: true, force: true });
     } finally {
       await Promise.all([
-        rm(bundle, { force: true }),
         rm(staging, { recursive: true, force: true }),
       ]);
     }

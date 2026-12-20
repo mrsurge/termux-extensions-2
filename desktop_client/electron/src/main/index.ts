@@ -1718,6 +1718,15 @@ async function main(): Promise<void> {
     readDesktopIdentities(),
   ]);
   configuredFrameworkOrigin = frameworkOrigin(settings);
+  const assetSeed = resolve(app.getAppPath(), "editor-assets.zip");
+  try {
+    if ((await stat(assetSeed).catch((error: unknown) => {
+      if (error instanceof Error && "code" in error && error.code === "ENOENT") return null;
+      throw error;
+    }))?.isFile()) await assets.seedFromArchive(assetSeed);
+  } catch (error) {
+    console.warn(`[te2-desktop-assets] Bundled seed failed: ${errorMessage(error)}`);
+  }
   relay = await startFrameworkRelay(configuredFrameworkOrigin, assets, await readPreferredRelayPort());
   if (localFrameworkConfig.error) {
     console.warn(`[te2-local] ${localFrameworkConfig.error}`);

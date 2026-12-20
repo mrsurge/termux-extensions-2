@@ -23,6 +23,11 @@ fingerprinted runtime beneath `$TE2_DATA_HOME/desktop/electron`, activates its
 and icon. npm and Electron downloads remain beneath
 `$TE2_CACHE_HOME/desktop/electron`; build intermediates are discarded.
 
+The bootstrap builds the frontend seed from the wheel's existing, manifest-listed
+assets; the wheel does not carry a duplicate ZIP. Electron installs the seed
+before starting the relay, only when it is newer than the cache or can repair an
+incomplete cache at the same version. The normal OTA path remains active.
+
 At least 3 GiB of free space is required only when a build is needed. A matching
 validated runtime is reused. The integration writer refuses to overwrite an
 unrelated existing file, and uninstall removes external files only while their
@@ -60,6 +65,9 @@ renderer surfaces.
 Check that at least 3 GB is free before building, then run:
 
 ```bash
+# From the TE2 checkout, using its Python environment:
+python -m desktop_client.asset_seed . desktop_client/electron/editor-assets.zip --version 0.2.357
+cd desktop_client/electron
 npm run typecheck
 npm test
 npm run build

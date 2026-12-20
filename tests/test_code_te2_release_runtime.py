@@ -368,6 +368,12 @@ def test_wheel_build_copies_complete_payload_and_source_build_removes_it(payload
     command = namespace['Te2BuildPy'](setuptools.Distribution({'version': '0.2.352'}))
     command.build_lib = str(tmp_path / 'build')
     monkeypatch.setenv('TE2_RELEASE_SERVER_VERSION', '0.2.351')
+    asset_version = Path(command.build_lib) / 'app/apps/code_te2/static/version.txt'
+    asset_version.parent.mkdir(parents=True)
+    asset_version.write_text('0.2.351\n', encoding='utf-8')
+    with pytest.raises(RuntimeError, match='Frontend asset version mismatch'):
+        command.run()
+    asset_version.write_text('0.2.352\n', encoding='utf-8')
     command.run()
     installed = tmp_path / 'build/app/release_runtime'
     runtime.validate_runtime(installed / 'code_te2', package_version='0.2.352')

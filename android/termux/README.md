@@ -181,9 +181,19 @@ checkout after staging the Electron client and before packing its app.asar:
 
 ```sh
 node android/termux/electromux/stage-native-style.mjs "$staged_app"
+python -m desktop_client.asset_seed . "$staged_app/editor-assets.zip" --version 0.2.357
 ```
 
 This registers the bundled native stylesheet in the staged package manifest.
+Use the package's release version in the second command. Pack both
+`editor-assets.zip` and `editor-assets.version` at the ASAR root. These are
+frontend assets only; they do not install a framework or change host selection.
+The TE2 release consumer uses `electromux/ShellApplication.java` as its
+`org.electromux.consumer.ShellApplication` source. It installs its APK-owned ASAR
+before launching Electron, then records the APK's update time. A fresh install,
+an APK update (including a reinstall at the same version), or a missing extracted
+ASAR triggers an atomic copy. This policy is specific to the TE2 release consumer;
+the Electromux dev shell's separately installed applications are not managed here.
 Edit `electromux/native.css` for host-drawn menus, message boxes, file pickers
 and select controls. The dark palette uses fixed Material 3 baseline colors.
 
