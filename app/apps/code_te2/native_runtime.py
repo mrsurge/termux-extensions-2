@@ -9,6 +9,7 @@ from pathlib import Path
 from app.cli.native_runtime import NativeRuntimeContext, NativeRuntimeResult
 from app.release_runtime import ReleaseRuntimeError
 from app.release_runtime import code_te2 as release_runtime
+from app.te2_paths import editable_domain_selector
 
 
 def select_editable_domain(project_root: Path, env: MutableMapping[str, str]) -> None:
@@ -19,7 +20,7 @@ def select_editable_domain(project_root: Path, env: MutableMapping[str, str]) ->
         return
     if 'CODE_TE2_MYPYC_DIR' in env:
         return
-    selected = project_root / '.codex-scratch' / 'mypyc-active'
+    selected = editable_domain_selector(project_root)
     try:
         selected.stat()
     except FileNotFoundError:

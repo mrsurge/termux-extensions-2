@@ -8,8 +8,17 @@ from app.apps.code_te2.build_mypyc import build_commands
 from app.apps.code_te2 import build_mypyc
 
 
+def test_probe_does_not_preload_compiled_runtime_provider() -> None:
+    subprocess.run([
+        sys.executable, '-B', '-c',
+        'import runpy, sys; runpy.run_path("scripts/probe_code_te2_mypyc.py"); '
+        'assert "app.apps.code_te2.native_runtime" not in sys.modules',
+    ], cwd=build_mypyc.REPO, check=True)
+
+
 @pytest.fixture(autouse=True)
 def cached_environment(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(sys, 'prefix', sys.base_prefix)
     monkeypatch.delenv('NO_CACHE', raising=False)
     monkeypatch.setattr(build_mypyc, 'ccache_health', lambda: (True, ''))
 
@@ -25,6 +34,29 @@ def test_publishes_to_resolved_root_and_reuses_existing_cache() -> None:
     assert commands[0][commands[0].index('--cache-dir') + 1] == '/checkout/.codex-scratch/mypyc-build-cache'
     assert commands[0][commands[0].index('--activate-link') + 1] == '/checkout/.codex-scratch/mypyc-active'
     assert '--retain-activated' in commands[0]
+
+
+def test_venvs_publish_separate_snapshots_and_selectors(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    from app.apps.code_te2.native_runtime import select_editable_domain
+
+    repo = tmp_path / 'checkout'
+    compiler = tmp_path / 'shared-compiler'
+    for name in ('env-one', 'env-two'):
+        prefix = tmp_path / name
+        monkeypatch.setattr(sys, 'prefix', str(prefix))
+        runtime = prefix / 'libexec' / 'te2' / 'code_te2'
+        snapshot, commands = build_commands(repo=repo, python=str(prefix / 'bin/python'),
+            cache_home=tmp_path / 'shared', compiler_cache=compiler, name='test', activate=True)
+        assert snapshot.is_relative_to(runtime)
+        command = commands[0]
+        assert command[command.index('--cache-dir') + 1] == str(compiler)
+        selector = Path(command[command.index('--activate-link') + 1])
+        assert selector == runtime / 'mypyc-active'
+        snapshot.mkdir(parents=True)
+        selector.symlink_to(snapshot, target_is_directory=True)
+        env: dict[str, str] = {}
+        select_editable_domain(repo, env)
+        assert env['CODE_TE2_MYPYC_DIR'] == str(selector)
 
 
 def test_jobs_flag_overrides_environment(monkeypatch: pytest.MonkeyPatch) -> None:

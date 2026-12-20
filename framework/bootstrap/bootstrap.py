@@ -28,7 +28,7 @@ from typing import Any, Literal, TextIO, cast
 
 from app.node_toolchain import merge_login_shell_path
 from app.release_runtime import ReleaseRuntimeError, packaged_server_path
-from app.te2_paths import ensure_runtime_home, resolve_te2_paths
+from app.te2_paths import ensure_runtime_home, resolve_te2_paths, source_runtime_root
 from app.cli import framework_startup_progress as startup_progress
 from app.cli.console_usage import CONSOLE_USAGE
 from app.cli.native_runtime import NativeRuntimeContext, NativeRuntimeProvider, NativeRuntimeResult
@@ -721,7 +721,11 @@ def select_native_build(
     fingerprint = _rust_source_fingerprint(spec.manifest, profile=profile,
         features=features, inputs=spec.source_inputs, shared_inputs=spec.shared_inputs)
     name = spec.binary + ('.exe' if sys.platform == 'win32' else '')
-    selected = root / spec.published_directory / fingerprint / profile / name
+    runtime_root = source_runtime_root()
+    # Scope each publication lane by its existing build declaration. Cargo
+    # targets and the lock around build+copy keep their original shared root.
+    publication = runtime_root / spec.cache_root if runtime_root is not None else root
+    selected = publication / spec.published_directory / fingerprint / profile / name
     receipt = selected.with_name(selected.name + '.build.json')
     compatibility = _native_build_compatibility(spec)
     usable = _native_selection_usable(selected, receipt, compatibility,

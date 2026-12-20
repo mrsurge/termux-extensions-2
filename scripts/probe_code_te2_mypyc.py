@@ -35,7 +35,7 @@ from mypyc_build_workflow import (
     mypy_build_args, progress_build_ext, generated_cache_inputs, report_cache_inputs, compilation_groups,
 )
 from framework.bootstrap.compiler_cache_preflight import ccache_health
-from app.te2_paths import resolve_te2_paths
+from app.te2_paths import editable_domain_selector, editable_domain_snapshots, resolve_te2_paths
 
 
 STARTUP_IMPORTS = (
@@ -304,12 +304,12 @@ def main() -> None:
                               default=resolve_te2_paths().cache_home / 'code_te2' / 'build' / 'mypyc-build-cache')
     activate_parser = commands.add_parser('activate')
     activate_parser.add_argument('--snapshot', type=Path, required=True)
-    activate_parser.add_argument('--link', type=Path, default=REPO / '.codex-scratch/mypyc-active')
+    activate_parser.add_argument('--link', type=Path, default=editable_domain_selector(REPO))
     status_parser = commands.add_parser('status')
-    status_parser.add_argument('--snapshot', type=Path, default=REPO / '.codex-scratch/mypyc-active')
+    status_parser.add_argument('--snapshot', type=Path, default=editable_domain_selector(REPO))
     prune_parser = commands.add_parser('prune')
-    prune_parser.add_argument('--root', type=Path, default=resolve_te2_paths().cache_home / 'code_te2' / 'build' / 'mypyc-snapshots')
-    prune_parser.add_argument('--link', type=Path, default=REPO / '.codex-scratch/mypyc-active')
+    prune_parser.add_argument('--root', type=Path, default=editable_domain_snapshots(resolve_te2_paths().cache_home))
+    prune_parser.add_argument('--link', type=Path, default=editable_domain_selector(REPO))
     prune_parser.add_argument('--keep', type=int, default=2)
     prune_parser.add_argument('--apply', action='store_true')
     check = commands.add_parser("validate")

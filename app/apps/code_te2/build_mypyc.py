@@ -14,7 +14,7 @@ REPO = Path(__file__).resolve().parents[3]
 if str(REPO) not in sys.path:
     sys.path.insert(0, str(REPO))
 
-from app.te2_paths import resolve_te2_paths
+from app.te2_paths import editable_domain_selector, editable_domain_snapshots, resolve_te2_paths
 from framework.bootstrap.compiler_cache_preflight import ccache_health
 
 DEFAULT_GROUPS = "eight"
@@ -34,13 +34,13 @@ def build_commands(
     *, repo: Path, python: str, cache_home: Path, compiler_cache: Path,
     name: str, activate: bool, groups: str = DEFAULT_GROUPS,
 ) -> tuple[Path, list[list[str]]]:
-    snapshot = cache_home / "code_te2" / "build" / "mypyc-snapshots" / name
+    snapshot = editable_domain_snapshots(cache_home) / name
     helper = str(repo / "scripts" / "probe_code_te2_mypyc.py")
     commands = [[python, "-B", helper, "build", "--cache-dir", str(compiler_cache),
                  "--output", str(snapshot), "--fingerprinted"]]
     commands[0].extend(["--groups", groups])
     if activate:
-        commands[0].extend(['--activate-link', str(repo / '.codex-scratch/mypyc-active'), '--retain-activated'])
+        commands[0].extend(['--activate-link', str(editable_domain_selector(repo)), '--retain-activated'])
     return snapshot, commands
 
 
@@ -64,7 +64,7 @@ def main() -> None:
         parser.error("This developer build entrypoint requires a source/editable checkout")
     if args.status:
         command = [sys.executable, '-B', str(REPO / 'scripts/probe_code_te2_mypyc.py'),
-                   'status', '--snapshot', str(REPO / '.codex-scratch/mypyc-active')]
+                   'status', '--snapshot', str(editable_domain_selector(REPO))]
         if args.print_commands:
             print(shlex.join(command))
         else:

@@ -2,11 +2,17 @@
 from __future__ import annotations
 
 import json
+import sys
 from pathlib import Path
 
 import pytest
 
 from framework.bootstrap import bootstrap
+
+
+@pytest.fixture(autouse=True)
+def isolated_runtime_prefix(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(sys, 'prefix', str(tmp_path / 'first-venv'))
 
 
 def declare(root: Path, app_id: str, *, folder: str | None = None) -> Path:
@@ -113,7 +119,7 @@ def test_packaged_unknown_app_never_invokes_cargo(tmp_path: Path, monkeypatch: p
             {'TE2_SERVER_APP_ROOTS': str(tmp_path)}, build=True)
 
 
-def test_no_build_selection_observes_receipt_and_force_policy(tmp_path: Path) -> None:
+def test_no_build_selection_observes_receipt_and_force_policy(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     declare(tmp_path / 'apps', 'alpha')
     env = {'TE2_SERVER_APP_ROOTS': str(tmp_path / 'apps')}
     spec = bootstrap._native_worker_registry(env)[0]
@@ -131,6 +137,15 @@ def test_no_build_selection_observes_receipt_and_force_policy(tmp_path: Path) ->
     assert select().usable
     assert not select(True).usable
     assert select(True).executable == initial.executable
+    assert initial.executable.is_relative_to(tmp_path / 'first-venv' / 'libexec' / 'te2')
+    monkeypatch.setattr(sys, 'prefix', str(tmp_path / 'second-venv'))
+    second = select()
+    assert second.executable.is_relative_to(tmp_path / 'second-venv' / 'libexec' / 'te2')
+    assert second.fingerprint == initial.fingerprint
+    assert not second.usable
+    assert initial.executable.is_file()
+    monkeypatch.setattr(sys, 'prefix', sys.base_prefix)
+    assert select().executable.is_relative_to(tmp_path / 'cache')
 
 
 def test_packaged_multiple_app_owned_providers(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:

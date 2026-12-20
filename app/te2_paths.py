@@ -2,10 +2,30 @@ from __future__ import annotations
 
 import os
 import stat
+import sys
 import tempfile
 from collections.abc import Callable, Mapping, MutableMapping
 from dataclasses import dataclass
 from pathlib import Path
+
+
+def source_runtime_root() -> Path | None:
+    """Return the owning virtualenv's source-runtime directory, if any."""
+    if sys.prefix != sys.base_prefix:
+        return Path(sys.prefix) / "libexec" / "te2"
+    return None
+
+
+def editable_domain_selector(project_root: Path) -> Path:
+    runtime = source_runtime_root()
+    if runtime is not None:
+        return runtime / 'code_te2' / 'mypyc-active'
+    return project_root / '.codex-scratch' / 'mypyc-active'
+
+
+def editable_domain_snapshots(cache_home: Path) -> Path:
+    runtime = source_runtime_root()
+    return (runtime if runtime is not None else cache_home) / 'code_te2' / 'build' / 'mypyc-snapshots'
 
 
 @dataclass(frozen=True)
