@@ -5,12 +5,16 @@ import { fileURLToPath } from "node:url";
 import { packager } from "@electron/packager";
 
 const root = dirname(fileURLToPath(import.meta.url));
+const { arch, platform } = process;
+if (platform !== "linux" || (arch !== "x64" && arch !== "arm64")) {
+  throw new Error(`TE2 desktop packaging requires Linux x64 or ARM64; got ${platform}/${arch}`);
+}
 const outputPaths = await packager({
   dir: root,
   name: "TE2Desktop",
   executableName: "TE2Desktop-bin",
   platform: "linux",
-  arch: "x64",
+  arch,
   out: join(root, "build"),
   overwrite: true,
   prune: true,

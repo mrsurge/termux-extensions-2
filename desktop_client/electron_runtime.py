@@ -275,9 +275,9 @@ def _host_libc_name() -> str:
 
 
 def _validate_identity(identity: dict[str, str]) -> None:
-    if identity.get("platform") != "linux" or identity.get("arch") != "x64":
+    if identity.get("platform") != "linux" or identity.get("arch") not in {"x64", "arm64"}:
         raise ElectronRuntimeError(
-            "The Electron source bootstrap currently supports only Linux x86-64; "
+            "The Electron source bootstrap supports only Linux x86-64 and ARM64; "
             f"Node reported {identity.get('platform')}/{identity.get('arch')}"
         )
     if _parse_node_version(identity.get("node", "")) < MINIMUM_NODE_VERSION:
@@ -304,7 +304,7 @@ def _fingerprint(identity: dict[str, str], source_digest: str) -> str:
         separators=(",", ":"),
     ).encode("utf-8")
     suffix = hashlib.sha256(payload).hexdigest()[:20]
-    return f"linux-x64-node{identity['node']}-{suffix}"
+    return f"linux-{identity['arch']}-node{identity['node']}-{suffix}"
 
 
 def _marker_payload(
@@ -455,6 +455,7 @@ def _build_runtime(
     *,
     node_binary: Path,
     npm_binary: Path,
+    arch: str,
     target_stage: Path,
     cache_base: Path,
     environ: Mapping[str, str] | None,
@@ -481,7 +482,7 @@ def _build_runtime(
             env=env,
             label="Electron application packaging",
         )
-        output = electron_root / "build" / "TE2Desktop-linux-x64"
+        output = electron_root / "build" / f"TE2Desktop-linux-{arch}"
         if not output.is_dir():
             raise ElectronRuntimeError(
                 f"Electron packager did not create the expected application: {output}"
@@ -620,6 +621,7 @@ def ensure_desktop_runtime(
                     _build_runtime(
                         node_binary=node_binary,
                         npm_binary=npm_binary,
+                        arch=identity["arch"],
                         target_stage=stage,
                         cache_base=cache_base,
                         environ=source,

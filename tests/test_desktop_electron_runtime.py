@@ -47,6 +47,7 @@ class DesktopElectronRuntimeTests(unittest.TestCase):
             "XDG_DATA_HOME": str(root / "xdg-data"),
         }
         self.labels: list[str] = []
+        self.arch = "x64"
 
     def tearDown(self) -> None:
         self.temporary.cleanup()
@@ -64,7 +65,7 @@ class DesktopElectronRuntimeTests(unittest.TestCase):
         self.labels.append(label)
         if label != "Electron application packaging":
             return
-        output = cwd / "build" / "TE2Desktop-linux-x64"
+        output = cwd / "build" / f"TE2Desktop-linux-{self.arch}"
         (output / "resources").mkdir(parents=True)
         (output / "resources" / "app.asar").write_bytes(b"asar")
         for name in ("TE2Desktop", "TE2Desktop-bin"):
@@ -82,7 +83,7 @@ class DesktopElectronRuntimeTests(unittest.TestCase):
             patch.object(
                 electron_runtime,
                 "inspect_node_identity",
-                return_value=IDENTITY.copy(),
+                return_value={**IDENTITY, "arch": self.arch},
             ),
             patch.object(electron_runtime, "_host_libc_name", return_value="glibc"),
             patch.object(
@@ -92,6 +93,16 @@ class DesktopElectronRuntimeTests(unittest.TestCase):
             ),
             patch.object(electron_runtime, "_run_checked", side_effect=self._fake_run_checked),
         )
+
+    def test_arm64_uses_native_output_and_distinct_cache_identity(self) -> None:
+        self.arch = "arm64"
+        patches = self._patches()
+        with patches[0], patches[1], patches[2], patches[3], patches[4]:
+            runtime = electron_runtime.ensure_desktop_runtime(
+                environ=self.environ, install_integration=False,
+            )
+        self.assertTrue(runtime.executable.is_file())
+        self.assertTrue(runtime.root.name.startswith("linux-arm64-node"))
 
     def test_install_is_atomic_reusable_and_writes_xdg_integration(self) -> None:
         patches = self._patches()
@@ -309,6 +320,8 @@ class DesktopElectronRuntimeTests(unittest.TestCase):
                 electron_runtime._validate_identity(
                     {**IDENTITY, "platform": "android", "arch": "arm64"}
                 )
+            with self.assertRaisesRegex(electron_runtime.ElectronRuntimeError, "Linux x86-64 and ARM64"):
+                electron_runtime._validate_identity({**IDENTITY, "arch": "arm"})
             with self.assertRaisesRegex(electron_runtime.ElectronRuntimeError, "22.12.0"):
                 electron_runtime._validate_identity({**IDENTITY, "node": "20.19.0"})
 
