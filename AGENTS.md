@@ -318,6 +318,8 @@ Don't do it with the `ask_user` mcp tool. This is all. You may do it with any ot
 
 If you have access to the `get_user_input` tool... USE IT.
 
+NEVER GET APPROVAL/PERMISSION OR OFFER QUESTIONS OR ASK QUESTIONS IN THE CHAT... USE THE ASK USER TOOL OR `get user input` tool. PERIOD.
+
 ## Git
 
 Always push with commit, unless otherwise directed not to. Check for upstream commits and unconditionally (*without permission*) merge them before commiting/pushing. 

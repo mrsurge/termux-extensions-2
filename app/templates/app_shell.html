@@ -406,6 +406,8 @@
     }
 
     // Framework toolbar and viewport tracking - expose as CSS variables for hosted apps
+    const editorShell = document.getElementById('__app_id_json')?.textContent.trim() === '"code_te2"';
+
     function updateAppShellLayoutMetrics() {
         const root = document.documentElement;
         const toolbar = document.querySelector('.app-toolbar');
@@ -423,8 +425,27 @@
             : null;
         const viewportHeight = Math.round(viewportExtent || window.innerHeight || document.documentElement.clientHeight || 0);
 
-        root.dataset.shellMode = shellMode;
+        if (root.dataset.shellMode !== shellMode) root.dataset.shellMode = shellMode;
         syncViewportMetaForShellMode(shellMode);
+        // On desktop the flex shell already tracks the viewport. Keep its CSS
+        // expressions stable so resize does not alternate inherited style writes
+        // and synchronous geometry reads. Keep visual viewport sizing for zoom,
+        // touch keyboards, native shells and embedded pages.
+        const desktopEditor = editorShell && shellMode === 'stable' && toolbar
+            && !root.classList.contains('gv-native') && !root.classList.contains('te-embed')
+            && !window.matchMedia?.('(pointer: coarse)').matches
+            && (!visualViewport || (visualViewport.scale === 1 && visualViewportOffsetTop === 0
+                && viewportHeight === window.innerHeight));
+        if (desktopEditor) {
+            const height = toolbar.offsetHeight + 'px';
+            const setMetric = (key, value) => {
+                if (root.style.getPropertyValue(key) !== value) root.style.setProperty(key, value);
+            };
+            setMetric('--te-shell-viewport-height', '100dvh');
+            setMetric('--framework-toolbar-height', height);
+            setMetric('--te-app-container-height', 'calc(100dvh - var(--framework-toolbar-height, 0px))');
+            return;
+        }
         if (viewportHeight > 0) {
             root.style.setProperty('--te-shell-viewport-height', `${viewportHeight}px`);
         }

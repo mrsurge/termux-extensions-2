@@ -168,21 +168,50 @@ export class ViewModelLinesFromProjectedModel {
         if (equalFontInfo && equalWrappingStrategy && equalWrappingColumn && equalWrappingIndent && equalWordBreak) {
             return false;
         }
+        const wasWrapping = this.wrappingColumn > 0;
         const onlyWrappingColumnChanged = (equalFontInfo && equalWrappingStrategy && !equalWrappingColumn && equalWrappingIndent && equalWordBreak);
         this.fontInfo = fontInfo;
         this.wrappingStrategy = wrappingStrategy;
         this.wrappingColumn = wrappingColumn;
         this.wrappingIndent = wrappingIndent;
         this.wordBreak = wordBreak;
+        // A width-only resize can change the wrapping column without moving any
+        // breaks. Avoid flushing the rendered lines in that case. The monospace
+        // computer mutates old projections and recycles their offset arrays, so
+        // snapshot the mapping before finalize() (see test/te2/wrap-resize.mjs).
+        const compareMapping = wasWrapping && onlyWrappingColumnChanged && this.wrappingStrategy === 'simple'
+            && wrappingColumn > 0 && this._validModelVersionId === this.model.getVersionId()
+            && this.hiddenAreasDecorationIds.length === 0;
         let previousLineBreaks = null;
+        const previousLines = this.modelLineProjections;
+        const breaks = new Map();
         if (onlyWrappingColumnChanged) {
             previousLineBreaks = [];
-            for (let i = 0, len = this.modelLineProjections.length; i < len; i++) {
-                previousLineBreaks[i] = this.modelLineProjections[i].getProjectionData();
+            for (let i = 0; i < previousLines.length; i++) {
+                const data = previousLines[i].getProjectionData();
+                previousLineBreaks[i] = data;
+                if (compareMapping && data) {
+                    breaks.set(i, { offsets: data.breakOffsets.slice(), indent: data.wrappedTextIndentLength });
+                }
             }
         }
         this._constructLines(/*resetHiddenAreas*/ false, previousLineBreaks);
-        return true;
+        if (!compareMapping || !previousLineBreaks || previousLines.length !== this.modelLineProjections.length) {
+            return true;
+        }
+        for (let i = 0; i < previousLines.length; i++) {
+            const before = previousLineBreaks[i];
+            const after = this.modelLineProjections[i].getProjectionData();
+            if (!before && !after) {
+                continue;
+            }
+            const snapshot = breaks.get(i);
+            if (!snapshot || !after || before?.injectionOptions || after.injectionOptions
+                || snapshot.indent !== after.wrappedTextIndentLength || !arrays.equals(snapshot.offsets, after.breakOffsets)) {
+                return true;
+            }
+        }
+        return false;
     }
     createLineBreaksComputer() {
         const lineBreaksComputerFactory = (this.wrappingStrategy === 'advanced'

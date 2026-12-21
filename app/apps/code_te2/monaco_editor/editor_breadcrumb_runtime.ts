@@ -494,6 +494,7 @@ export function createEditorBreadcrumbRuntime(
   let followTarget = true;
   let observer: ResizeObserver | null = null;
   let lastCursorLine: number | undefined;
+  let renderedCursorLine: number | undefined;
   let symbolsSeq = 0;
   let contentRefreshInFlight = false;
   let contentRefreshQueued = false;
@@ -519,7 +520,7 @@ export function createEditorBreadcrumbRuntime(
 
   function render(cursorLine: number | undefined = currentCursorLine()): void {
     if (!element) return;
-    const previousScroll = element.scrollLeft;
+    const previousScroll = followTarget ? 0 : element.scrollLeft;
     element.innerHTML = "";
     if (!lastPath) return;
 
@@ -574,6 +575,7 @@ export function createEditorBreadcrumbRuntime(
       }
     }
 
+    renderedCursorLine = cursorLine;
     if (followTarget) finalizeBreadcrumbScroll(element);
     else element.scrollLeft = previousScroll;
   }
@@ -676,6 +678,7 @@ export function createEditorBreadcrumbRuntime(
     element?.removeEventListener("wheel", scrollBreadcrumb);
     element?.removeEventListener("touchmove", leaveTarget);
     element = null;
+    renderedCursorLine = undefined;
     followTarget = true;
   }
   function scrollBreadcrumb(event: WheelEvent): void {
@@ -798,7 +801,11 @@ export function createEditorBreadcrumbRuntime(
     lastCursorLine =
       typeof line === "number" && Number.isFinite(line) ? line : lastCursorLine;
     bindEditor();
-    render(lastCursorLine);
+    // Scroll publishing also runs during resize. Preserve the existing nodes
+    // when only geometry changed. Path, symbol and icon updates render directly.
+    const nextLine = lastCursorLine ?? currentCursorLine();
+    if (nextLine === renderedCursorLine && element.firstChild) return;
+    render(nextLine);
   }
 
   return {

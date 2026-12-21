@@ -22,6 +22,14 @@ test('initially hidden breadcrumb reveals target on layout; deliberate scroll su
     assert.equal(offset,380);
     bar.dispatchEvent(new win.WheelEvent('wheel',{deltaY:-90,cancelable:true}));
     runtime.updateCursor(2); resized(); assert.equal(offset,290);
+    const first = bar.firstChild;
+    assert.ok(first);
+    runtime.updateCursor(2);
+    assert.equal(bar.firstChild, first);
+    assert.equal(offset, 290);
+    runtime.updateCursor(3);
+    assert.notEqual(bar.firstChild, first);
+    assert.equal(offset, 290);
     runtime.updatePath('/deep/nested/next.ts', true); assert.equal(offset,380);
   } finally { runtime.dispose(); globalThis.ResizeObserver=old; await win.happyDOM.abort(); }
 });

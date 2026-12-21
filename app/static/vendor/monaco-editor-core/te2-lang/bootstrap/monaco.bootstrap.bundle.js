@@ -78661,17 +78661,25 @@ var init_viewModelLines = __esm({
         if (equalFontInfo && equalWrappingStrategy && equalWrappingColumn && equalWrappingIndent && equalWordBreak) {
           return false;
         }
+        const wasWrapping = this.wrappingColumn > 0;
         const onlyWrappingColumnChanged = equalFontInfo && equalWrappingStrategy && !equalWrappingColumn && equalWrappingIndent && equalWordBreak;
         this.fontInfo = fontInfo;
         this.wrappingStrategy = wrappingStrategy;
         this.wrappingColumn = wrappingColumn;
         this.wrappingIndent = wrappingIndent;
         this.wordBreak = wordBreak;
+        const compareMapping = wasWrapping && onlyWrappingColumnChanged && this.wrappingStrategy === "simple" && wrappingColumn > 0 && this._validModelVersionId === this.model.getVersionId() && this.hiddenAreasDecorationIds.length === 0;
         let previousLineBreaks = null;
+        const previousLines = this.modelLineProjections;
+        const breaks = /* @__PURE__ */ new Map();
         if (onlyWrappingColumnChanged) {
           previousLineBreaks = [];
-          for (let i2 = 0, len = this.modelLineProjections.length; i2 < len; i2++) {
-            previousLineBreaks[i2] = this.modelLineProjections[i2].getProjectionData();
+          for (let i2 = 0; i2 < previousLines.length; i2++) {
+            const data = previousLines[i2].getProjectionData();
+            previousLineBreaks[i2] = data;
+            if (compareMapping && data) {
+              breaks.set(i2, { offsets: data.breakOffsets.slice(), indent: data.wrappedTextIndentLength });
+            }
           }
         }
         this._constructLines(
@@ -78679,7 +78687,21 @@ var init_viewModelLines = __esm({
           false,
           previousLineBreaks
         );
-        return true;
+        if (!compareMapping || !previousLineBreaks || previousLines.length !== this.modelLineProjections.length) {
+          return true;
+        }
+        for (let i2 = 0; i2 < previousLines.length; i2++) {
+          const before = previousLineBreaks[i2];
+          const after2 = this.modelLineProjections[i2].getProjectionData();
+          if (!before && !after2) {
+            continue;
+          }
+          const snapshot = breaks.get(i2);
+          if (!snapshot || !after2 || before?.injectionOptions || after2.injectionOptions || snapshot.indent !== after2.wrappedTextIndentLength || !equals(snapshot.offsets, after2.breakOffsets)) {
+            return true;
+          }
+        }
+        return false;
       }
       createLineBreaksComputer() {
         const lineBreaksComputerFactory = this.wrappingStrategy === "advanced" ? this._domLineBreaksComputerFactory : this._monospaceLineBreaksComputerFactory;
