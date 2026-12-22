@@ -398,8 +398,11 @@ export function createTerminalDrawer(options: TerminalDrawerOptions = {}): Termi
     if (!cols || !rows) return;
     const key = `${shellId}:${cols}x${rows}`;
     if (!force && lastResizeSent === key) return;
+    // A dropped final resize leaves the PTY at the previous grid because
+    // subsequent fit passes deduplicate this size. Queue it on the reliable
+    // socket path, and only mark it sent after emit returns.
+    ws.emit('terminal:resize', { cols, rows });
     lastResizeSent = key;
-    ws.volatile.emit('terminal:resize', { cols, rows });
   }
 
   function requestFit(frames = 8): void {

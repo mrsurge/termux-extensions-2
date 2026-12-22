@@ -189,10 +189,12 @@ test('drawer fences checkpoint handoff, preserves shell on minimize/dispose and 
   const elements = new Map(['.fx-terminal-drawer', '.fx-terminal-viewport', '.fx-terminal-keys', '[data-terminal-status]',
     '[data-directory-status]', '[data-terminal="directory-lock"]', '[data-terminal="zoom-out"]', '[data-terminal="zoom-in"]', '[data-action="terminal"]', '[data-terminal="minimize"]', '[data-terminal="maximize"]', '[data-terminal="close"]'].map(name => [name, new Element()]));
   const views = [], calls = [], checkpoints = [], handlers = new Map(), errors = [];
+  let proposedCols = 80;
   class View {
     cols = 80; rows = 24; writes = []; disposed = false;
     constructor(options) { this.options = options; views.push(this); }
     loadAddon() {} open() {} reset() { this.writes = []; } focus() {}
+    resize(cols, rows) { this.cols = cols; this.rows = rows; }
     write(data, done) { this.writes.push(data); if (done) queueMicrotask(done); }
     dispose() { this.disposed = true; }
     onData(callback) { this.input = callback; return { dispose() {} }; }
@@ -217,7 +219,7 @@ test('drawer fences checkpoint handoff, preserves shell on minimize/dispose and 
   };
   Object.defineProperty(globalThis, 'navigator', { configurable: true, value: { userAgent: 'Desktop' } });
   globalThis.document = { addEventListener() {}, removeEventListener() {}, createElement: () => new Element(), head: { append(node) { if (node.onload === null) return; queueMicrotask(() => node.onload?.()); } } };
-  globalThis.window = { Terminal: View, FitAddon: { FitAddon: class { fit() {} } },
+  globalThis.window = { Terminal: View, FitAddon: { FitAddon: class { proposeDimensions() { return { cols: proposedCols, rows: 24 }; } } },
     WebglAddon: { WebglAddon: class { dispose() {} onContextLoss() { return { dispose() {} }; } } },
     WebFontsAddon: { WebFontsAddon: class { async loadFonts() {} } },
     te2TerminalTouchSelection: { attach() { return { dispose() {} }; } },
@@ -255,7 +257,7 @@ test('drawer fences checkpoint handoff, preserves shell on minimize/dispose and 
     assert.equal(streams.length, 1, 'identical layout observations must not reconnect');
     assert.deepEqual(views[0].writes, ['A', new Uint8Array([66])], 'zoom preserves the current screen');
     assert.equal(calls.filter(([method]) => method === 'terminal.resize').length, 1, 'unchanged dimensions need no resize request');
-    views[0].cols = 90;
+    proposedCols = 90;
     notifyResize();
     await new Promise(resolve => setTimeout(resolve, 180));
     assert.deepEqual(calls.at(-1), ['terminal.resize', { columns: 90, rows: 24 }]);

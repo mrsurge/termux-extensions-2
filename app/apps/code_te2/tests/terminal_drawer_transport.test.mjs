@@ -44,7 +44,8 @@ test('terminal drawer uses reliable control and generation-fenced history', () =
   assert.match(source, /socket\.emit\('terminal:request'/);
   assert.match(source, /ws\?\.emit\('terminal:register'/);
   assert.match(source, /ws\?\.volatile\.emit\('terminal:input'/);
-  assert.match(source, /ws\.volatile\.emit\('terminal:resize'/);
+  assert.doesNotMatch(source, /ws\.volatile\.emit\('terminal:resize'/);
+  assert.match(source, /ws\.emit\('terminal:resize', \{ cols, rows \}\);\s*lastResizeSent = key;/);
   assert.match(source, /rejectPendingTerminalRequests\(`Terminal socket disconnected:/);
   assert.match(source, /socket\.sendBuffer\.length = 0/);
   assert.match(source, /socket\.on\('terminal:history'/);
