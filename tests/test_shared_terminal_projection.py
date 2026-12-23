@@ -127,3 +127,57 @@ assert 'app.libs.terminal_runtime.pyte_parser' not in sys.modules
 assert 'pyte' not in sys.modules
 '''], capture_output=True, text=True, timeout=15)
     assert result.returncode == 0, result.stderr
+
+
+def test_resize_leaves_unread_terminal_bytes_for_next_delivery():
+    content = bytearray(b"abc")
+
+    @contextmanager
+    def open_log(path):
+        yield Reader(bytes(content))
+
+    async def run():
+        registry = TerminalScreenProjectionRegistry(log_opener=open_log)
+        checkpoint = await registry.checkpoint("shell", Path("opaque"))
+        assert checkpoint.output_offset == 3
+        content.extend(b"x" * 17)
+        for width in (90, 100, 80):
+            assert not await registry.resize("shell", width, 24)
+        content.extend(b"end")
+        growth = await registry.consume_growth("shell")
+        assert growth is not None and not growth.reset
+        assert [(d.start_offset, d.end_offset, d.data) for d in growth.deltas] == [
+            (3, 23, b"x" * 17 + b"end")
+        ]
+        repeated = await registry.consume_growth("shell")
+        assert repeated is not None and not repeated.deltas
+
+    asyncio.run(run())
+
+
+@pytest.mark.parametrize("change", ["truncation", "replacement", "removal"])
+def test_resize_detects_log_reset(change):
+    current = Reader(b"original")
+
+    @contextmanager
+    def open_log(path):
+        yield current
+
+    async def run():
+        nonlocal current
+        registry = TerminalScreenProjectionRegistry(log_opener=open_log)
+        await registry.checkpoint("shell", Path("opaque"))
+        if change == "replacement":
+            current = Reader(b"replacement")
+            current.identity = (1, 2)
+        elif change == "removal":
+            current = None
+        else:
+            current = Reader(b"new")
+        assert await registry.resize("shell", 90, 30)
+        growth = await registry.consume_growth("shell")
+        assert growth is not None and not growth.deltas
+        checkpoint = await registry.checkpoint("shell", Path("opaque"), columns=90, lines=30)
+        assert checkpoint.output_offset == (current.size if current else 0)
+
+    asyncio.run(run())

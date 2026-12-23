@@ -307,7 +307,9 @@ class _TerminalProjection:
             return self.parser_pending_bytes
         return self.stream.decoder_pending_bytes()
 
-    def _consume_log(self, *, collect: bool) -> tuple[tuple[TerminalOutputDelta, ...], bool]:
+    def _consume_log(
+        self, *, collect: bool, check_only: bool = False
+    ) -> tuple[tuple[TerminalOutputDelta, ...], bool]:
         reset = False
         deltas: list[TerminalOutputDelta] = []
         with self.log_opener(self.log_path) as handle:
@@ -325,6 +327,8 @@ class _TerminalProjection:
                 self._reset_screen()
                 reset = True
             self.log_identity = identity
+            if check_only:
+                return (), reset
             handle.seek(self.output_offset)
             while True:
                 data = handle.read(READ_CHUNK_BYTES)
@@ -380,7 +384,9 @@ class _TerminalProjection:
             return TerminalProjectionGrowth(deltas=deltas, reset=reset)
 
     def _resize(self, columns: int, lines: int) -> bool:
-        _deltas, reset = self._consume_log(collect=False)
+        # A PTY redraw can reach the log before its output notification.
+        # Check for rotation/truncation without advancing the delivery offset.
+        _deltas, reset = self._consume_log(collect=False, check_only=True)
         requested_columns = _bounded_dimension(columns, self.columns, 1_000)
         requested_lines = _bounded_dimension(lines, self.lines, 500)
         if requested_columns != self.columns or requested_lines != self.lines:
