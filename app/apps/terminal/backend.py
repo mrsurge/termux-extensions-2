@@ -344,6 +344,7 @@ def _worker_message(raw: object) -> JsonObject | None:
             return None
         return {
             "type": "checkpoint",
+            "broker_cpr": message.get("broker_cpr") is True,
             "request_id": request_id,
             "sequence": sequence,
             "cols": _coerce_positive_int(message.get("cols"), DEFAULT_COLS),

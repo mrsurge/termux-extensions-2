@@ -1,3 +1,4 @@
+import { setCursorReportOwner, type CursorTerminal } from '../../../../libs/terminal_runtime/cursor_reports';
 import { isUnknownArray } from '../../src/rpc/value-types.ts';
 // app/apps/code_te2/main_page/frontend/host-terminal-drawer.ts
 
@@ -129,7 +130,7 @@ interface XtermFitAddonNamespace {
   FitAddon?: XtermFitAddonCtor;
 }
 
-interface XtermTerminal {
+interface XtermTerminal extends CursorTerminal {
   cols: number;
   rows: number;
   resize(cols: number, rows: number): void;
@@ -1165,6 +1166,7 @@ export function createTerminalDrawer(options: TerminalDrawerOptions = {}): Termi
         requestOutputProjectionRebind('checkpoint is missing offset or parser state');
         return;
       }
+      setCursorReportOwner(term, msg.broker_cpr === true);
       if (checkpoint) term.write(checkpoint);
       if (parserPending.byteLength) term.write(parserPending);
       appliedOutputOffset = checkpointOffset;
@@ -1236,11 +1238,13 @@ export function createTerminalDrawer(options: TerminalDrawerOptions = {}): Termi
         if (!term || desiredShellId !== id || generation !== taskViewGeneration) return;
         if (!isRecord(result) || typeof result.checkpoint_ansi !== 'string') throw new Error('Invalid task checkpoint');
         term.reset();
+        setCursorReportOwner(term, false);
         term.write(result.checkpoint_ansi);
         term.write(prompt);
       } catch (err) {
         if (generation !== taskViewGeneration || !term || desiredShellId !== id) return;
         term.reset();
+        setCursorReportOwner(term, false);
         term.write('[Task output unavailable]' + prompt);
         console.warn('Unable to load completed task output:', err);
       }

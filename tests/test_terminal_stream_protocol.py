@@ -87,6 +87,13 @@ class TerminalStreamProtocolTests(unittest.TestCase):
 
 
 class TerminalSessionOrderingTests(unittest.IsolatedAsyncioTestCase):
+    def test_checkpoint_preserves_cursor_report_ownership(self) -> None:
+        checkpoint = {"type": "checkpoint", "sequence": 1, "state": b"", "request_id": "a"}
+        for flags, expected in (({}, False), ({"broker_cpr": True}, True), ({"broker_cpr": "true"}, False)):
+            frame = backend._worker_message({**checkpoint, **flags})
+            assert frame is not None
+            self.assertIs(frame["broker_cpr"], expected)
+
     async def test_checkpoint_precedes_only_newer_buffered_output(self) -> None:
         session = backend.TerminalSession(
             shell_id="shell-1",

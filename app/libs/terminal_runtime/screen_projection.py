@@ -40,6 +40,7 @@ class TerminalOutputDelta:
 class TerminalProjectionGrowth:
     deltas: tuple[TerminalOutputDelta, ...]
     reset: bool
+    cursor_reports: tuple[str, ...] = ()
 
 
 class _TerminalChar(Protocol):
@@ -81,6 +82,8 @@ class _TerminalScreen(Protocol):
     history: _TerminalHistory
     buffer: Mapping[int, _TerminalLine]
     cursor: _TerminalCursor
+    reports: list[str] | None
+    def resize(self, lines: int, columns: int) -> None: ...
 
 
 _FG_CODES: Final = {
@@ -380,8 +383,18 @@ class _TerminalProjection:
         async with self.lock:
             if not self.checkpoint_ready:
                 return TerminalProjectionGrowth(deltas=(), reset=False)
-            deltas, reset = await asyncio.to_thread(self._consume_log, collect=True)
-            return TerminalProjectionGrowth(deltas=deltas, reset=reset)
+            return await asyncio.to_thread(self._live_growth)
+
+    def _live_growth(self) -> TerminalProjectionGrowth:
+        reports: list[str] = []
+        screen = self.screen
+        screen.reports = reports
+        try:
+            deltas, reset = self._consume_log(collect=True)
+        finally:
+            screen.reports = None
+        return TerminalProjectionGrowth(deltas=deltas, reset=reset,
+                                        cursor_reports=() if reset else tuple(reports))
 
     def _resize(self, columns: int, lines: int) -> bool:
         # A PTY redraw can reach the log before its output notification.
@@ -392,6 +405,9 @@ class _TerminalProjection:
         if requested_columns != self.columns or requested_lines != self.lines:
             self.columns = requested_columns
             self.lines = requested_lines
+            # Cursor queries need current bounds immediately. Checkpoint
+            # serialization still rebuilds from the log to avoid blank rows.
+            self.screen.resize(lines=self.lines, columns=self.columns)
             self.dimensions_stale = True
         return reset
 

@@ -21,6 +21,15 @@ class CheckpointProjection:
         finally:
             reader.close()
 
+    async def live_reports(self, shell_id: str, end: int) -> str:
+        # The tab lock serializes this with checkpoint admission. Ignore
+        # queued notifications already covered by a newer checkpoint.
+        if end <= self.limit:
+            return ""
+        self.limit = end
+        growth = await self.registry.consume_growth(shell_id)
+        return "".join(growth.cursor_reports) if growth else ""
+
     async def checkpoint(self, shell_id: str, path: Path, offset: int, cols: int, rows: int) -> TerminalScreenCheckpoint:
         # Caller serializes tab operations, including raw stream attachment.
         self.limit = offset

@@ -196,6 +196,9 @@ class TabService:
 
     async def broker_event(self, shell_id: str, event: dict[str, object]) -> None:
         async with self.lock:
+            # Reply once per broker output, independent of presentation count.
+            if event.get('type') == 'output':
+                await self.terminals.answer_cursor_queries(shell_id, event.get('endOffset'))
             for tab in self.store.snapshot():
                 if tab['shellId'] != shell_id: continue
                 room = 'tab:' + tab['id']

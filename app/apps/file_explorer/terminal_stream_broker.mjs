@@ -54,7 +54,13 @@ async function command(message) {
   if (message.type === 'input') {
     const bytes = asBytes(message.data);
     if (!bytes || bytes.length > 65536) throw new Error('Invalid terminal input');
-    control.input(Buffer.from(bytes).toString('utf8'));
+    const data = Buffer.from(bytes).toString('utf8');
+    // Terminal replies must not dirty the shell's directory-control input
+    // tracking or wait behind a pending prompt wake.
+    if (message.cursorReply === true) {
+      if (!/^(?:\x1b\[\??\d+;\d+R)+$/.test(data)) throw new Error('Invalid cursor reply');
+      pty.write(data);
+    } else control.input(data);
   } else if (message.type === 'resize') resize(message);
   else if (message.type === 'attach') {
     resize(message);

@@ -402,6 +402,9 @@ async def _forward_terminal_fws_chunk(shell_id: str, _chunk: str) -> None:
             return
         reset_required = growth.reset
         if not reset_required:
+            if growth.cursor_reports:
+                manager = await _get_terminal_manager()
+                await manager.write_to_pty(shell_id, "".join(growth.cursor_reports))
             for delta in growth.deltas:
                 await _emit_terminal_to_shell(
                     "terminal:output",
@@ -661,11 +664,11 @@ class TerminalSocketIONamespace(NativeNamespace):
         if not shell_id:
             return
         try:
-            resized = await _resize_editor_shell(shell_id, cols, rows)
-            if resized:
-                projection_reset = await terminal_screen_projections.resize(shell_id, cols, rows)
-                if projection_reset:
-                    await _rebind_terminal_fws_stream(shell_id)
+            async with _terminal_output_locks.setdefault(shell_id, asyncio.Lock()):
+                resized = await _resize_editor_shell(shell_id, cols, rows)
+                projection_reset = resized and await terminal_screen_projections.resize(shell_id, cols, rows)
+            if projection_reset:
+                await _rebind_terminal_fws_stream(shell_id)
         except Exception as exc:
             await _socket(self).emit("terminal:error", {"message": str(exc), "shell_id": shell_id}, to=sid)
 
@@ -1143,6 +1146,7 @@ async def _terminal_history_data(
     )
     return {
         "checkpoint_ansi": checkpoint.ansi,
+        "broker_cpr": True,
         "pending_bytes": checkpoint.pending_bytes,
         "output_offset": checkpoint.output_offset,
         "cols": checkpoint.columns,

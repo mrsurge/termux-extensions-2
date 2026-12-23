@@ -181,3 +181,81 @@ def test_resize_detects_log_reset(change):
         assert checkpoint.output_offset == (current.size if current else 0)
 
     asyncio.run(run())
+
+
+def test_live_cursor_reports_follow_resize_and_never_replay(tmp_path):
+    from app.apps.file_explorer.terminal_projection import CheckpointProjection
+    from app.apps.file_explorer.terminal_log_io import open_log
+
+    async def run():
+        path = tmp_path / 'output.raw'
+        path.write_bytes(b'\x1b[6n\x1b[4;8H')
+        drawer = TerminalScreenProjectionRegistry(log_opener=open_log)
+        explorer = CheckpointProjection()
+        for registry in (drawer, explorer.registry):
+            if registry is drawer:
+                await registry.checkpoint('a', path)
+            else:
+                await explorer.checkpoint('a', path, path.stat().st_size, 80, 24)
+
+        async def append(data, expected):
+            with path.open('ab') as out:
+                out.write(data)
+            end = path.stat().st_size
+            for reply in (expected, ''):
+                growth = await drawer.consume_growth('a')
+                assert growth is not None and ''.join(growth.cursor_reports) == reply
+                assert await explorer.live_reports('a', end) == reply
+
+        await append(b'\x1b[6', '')
+        await append(b'n\x1b[?6n\x1b[5n', '\x1b[4;8R\x1b[?4;8R')
+        for registry in (drawer, explorer.registry):
+            assert not await registry.resize('a', 100, 40)
+        await append(b'\x1b[39;96H\x1b[6n', '\x1b[39;96R')
+        await drawer.checkpoint('a', path, columns=100, lines=40)
+        await explorer.checkpoint('a', path, path.stat().st_size, 100, 40)
+        await append(b'\x1b[6n', '\x1b[39;96R')
+        await append(b'\x1b[3;30r\x1b[?6h\x1b[5;7H\x1b[6n', '\x1b[5;7R')
+    asyncio.run(run())
+
+
+@pytest.mark.parametrize("clients", [1, 2])
+def test_drawer_cursor_replies_precede_fanout_once_per_shell(tmp_path, clients):
+    from types import SimpleNamespace
+    from unittest.mock import AsyncMock, Mock, patch
+    from app.apps.code_te2 import terminal_backend as editor
+    from app.apps.file_explorer.tab_service import TabService
+    from app.apps.file_explorer.terminal_log_io import open_log
+    from app.apps.file_explorer.terminal_projection import CheckpointProjection
+    from app.apps.file_explorer.terminal_service import TerminalService
+
+    async def run():
+        path = tmp_path / 'output.raw'
+        path.write_bytes(b'\x1b[6n')
+        registry = TerminalScreenProjectionRegistry(log_opener=open_log)
+        projection = CheckpointProjection()
+        for _ in range(clients):
+            await registry.checkpoint('shell', path)
+            await projection.checkpoint('shell', path, path.stat().st_size, 80, 24)
+        manager = SimpleNamespace(write_to_pty=AsyncMock())
+        session = SimpleNamespace(projection=projection, send=AsyncMock())
+        terminals = object.__new__(TerminalService)
+        terminals.brokers = SimpleNamespace(sessions={'shell': session})
+        streams = [SimpleNamespace(shell_id='shell', tab_id='tab', put=Mock()) for _ in range(clients)]
+        service = SimpleNamespace(lock=asyncio.Lock(), terminals=terminals, streams=streams,
+                                  store=SimpleNamespace(snapshot=lambda: [{'shellId':'shell','id':'tab'}]))
+        with path.open('ab') as out:
+            out.write(b'\x1b[9;11H\x1b[6n')
+        with patch.object(editor, 'terminal_screen_projections', registry), \
+             patch.object(editor, '_terminal_output_locks', {}), \
+             patch.object(editor, '_get_terminal_manager', AsyncMock(return_value=manager)), \
+             patch.object(editor, '_emit_terminal_to_shell', AsyncMock()) as emit:
+            await editor._forward_terminal_fws_chunk('shell', '')
+            await editor._forward_terminal_fws_chunk('shell', '')
+            manager.write_to_pty.assert_awaited_once_with('shell', '\x1b[9;11R')
+            emit.assert_awaited_once()
+        await TabService.broker_event(service, 'shell', {'type':'output','endOffset':path.stat().st_size})
+        session.send.assert_awaited_once_with({'type':'input','cursorReply':True,'data':b'\x1b[9;11R'})
+        for stream in streams:
+            stream.put.assert_called_once()
+    asyncio.run(run())

@@ -1,3 +1,4 @@
+import { setCursorReportOwner, type CursorTerminal } from '../../libs/terminal_runtime/cursor_reports';
 import { isMobileUserAgent, TERMINAL_KEYS, TerminalModifierState, dispatchSyntheticTerminalKey, dispatchSyntheticTerminalText } from './mobile-special-keys';
 import { bindPointerHoldRepeat } from './pointer-hold-repeat';
 import { packObject, unpackObject } from './wire_codec';
@@ -10,7 +11,7 @@ import { bindSoftkeyHaptics } from '../../libs/terminal_runtime/softkey-haptics'
 import { loadTerminalWebgl, attachTerminalWebgl } from '../../libs/terminal_runtime/terminal_webgl';
 
 interface Disposable { dispose(): void; cancelGesture?(): void }
-interface Terminal {
+interface Terminal extends CursorTerminal {
   cols: number; rows: number; textarea?: HTMLTextAreaElement;
   resize(cols: number, rows: number): void;
   options: { fontSize?: number };
@@ -32,7 +33,7 @@ interface Runtime {
 }
 interface Tab { id: string; shellId: string | null; directoryLocked?: boolean }
 interface DirectoryStatus { state: string; path: string }
-interface Reply { tab?: Tab; token?: string; shellId?: string; ansi?: string; pendingBytes?: Uint8Array; outputOffset?: number; directoryTracking?: DirectoryStatus }
+interface Reply { brokerCpr?: boolean; tab?: Tab; token?: string; shellId?: string; ansi?: string; pendingBytes?: Uint8Array; outputOffset?: number; directoryTracking?: DirectoryStatus }
 interface Tabs { readonly tab: Tab | null; terminal(method: string, params?: object): Promise<Reply> }
 interface Delta { tabId: string; shellId: string; startOffset: number; endOffset: number; data: Uint8Array }
 const TERMINAL_WEB_FONT_FAMILY = 'JetBrains Mono Nerd';
@@ -329,6 +330,7 @@ export function createTerminalDrawer(root: HTMLElement, tabs: Tabs, socket: Sock
       if (typeof checkpoint.ansi !== 'string' || !Number.isSafeInteger(checkpoint.outputOffset)) throw new Error('Invalid terminal checkpoint');
       touchBinding?.cancelGesture?.();
       view.reset();
+      setCursorReportOwner(view, checkpoint.brokerCpr === true);
       await new Promise<void>(resolve => view.write(checkpoint.ansi!, resolve));
       if (current !== generation || terminal !== view || stream !== next) return;
       if (checkpoint.pendingBytes?.length) view.write(new Uint8Array(checkpoint.pendingBytes));

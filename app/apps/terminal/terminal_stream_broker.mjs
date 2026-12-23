@@ -114,9 +114,17 @@ const pty = nodePty.spawn(file, args, {
   env: { ...env, ...JSON.parse(process.env.TERMINAL_STREAM_SHELL_ENV_JSON || '{}') },
 });
 
+let closed = false;
+
+// Answer CPR at the parser's position in the output stream, before a slow
+// display can report a cursor from a superseded grid. Other terminal replies
+// remain client-owned. Never filter PTY input by its byte pattern.
+stateTerminal.onData(data => {
+  if (!closed && /^\x1b\[\??\d+;\d+R$/.test(data)) pty.write(data);
+});
+
 const inputDecoder = new PipeFrameDecoder();
 let sequence = 0;
-let closed = false;
 let operationQueue = Promise.resolve();
 let outputQueue = Promise.resolve();
 
@@ -183,6 +191,7 @@ async function handleControlMessage(message) {
     const checkpointState = serializeAddon.serialize({ scrollback }) + encodingState;
     await sendFrame({
       type: 'checkpoint',
+      broker_cpr: true,
       request_id: requestId,
       sequence,
       cols,

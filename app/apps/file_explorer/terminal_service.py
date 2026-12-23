@@ -138,6 +138,14 @@ class TerminalService:
         _ = await session.request({'type': 'directory.request', 'path': tab['path']})
         return self.directory_status(tab)
 
+    async def answer_cursor_queries(self, shell_id: str, end: object) -> None:
+        session = self.brokers.sessions.get(shell_id)
+        if session is None or not isinstance(end, int):
+            return
+        reports = await session.projection.live_reports(shell_id, end)
+        if reports:
+            await session.send({'type': 'input', 'cursorReply': True, 'data': reports.encode()})
+
     async def dispatch(self, tab: TabRecord, method: str, params: dict[str, object]) -> dict[str, object]:
         if method == 'terminal.status':
             return {'tab': await self.reconcile(tab)}
@@ -212,6 +220,7 @@ class TerminalService:
             if method == 'terminal.resize':
                 session = await self.brokers.get(shell_id, manager)
                 await session.send({'type': 'resize', 'cols': cols, 'rows': rows})
+                await session.projection.registry.resize(shell_id, cols, rows)
                 return {'shellId': shell_id}
             session = await self.brokers.get(shell_id, manager)
             checkpoint = await session.request({'type': 'attach', 'cols': cols, 'rows': rows})
@@ -223,7 +232,7 @@ class TerminalService:
             if not log_path.is_relative_to(root) or log_path.name != 'output.raw':
                 raise ValueError('Invalid terminal checkpoint location')
             projected = await session.projection.checkpoint(shell_id, log_path, offset, cols, rows)
-            return {'shellId': shell_id, 'ansi': projected.ansi, 'pendingBytes': projected.pending_bytes,
+            return {'shellId': shell_id, 'brokerCpr': True, 'ansi': projected.ansi, 'pendingBytes': projected.pending_bytes,
                     'outputOffset': projected.output_offset, 'columns': cols, 'rows': rows,
                     'directoryTracking': self.directory_status(tab)}
         raise ValueError('Unsupported terminal method')

@@ -112,6 +112,7 @@ interface ClientPingMessage {
 type ClientMessage = ClientAttachMessage | ClientInputMessage | ClientResizeMessage | ClientDestroyMessage | ClientPingMessage;
 
 interface ServerCheckpointFrame {
+  broker_cpr?: boolean;
   type: 'checkpoint';
   request_id: string;
   shell_id: string;
@@ -229,6 +230,9 @@ interface XtermWebFontsAddonNamespace {
 }
 
 interface XtermTerminalLike {
+  parser: {
+    registerCsiHandler(id: { prefix?: string; final: string }, handler: (params: (number | number[])[]) => boolean): XtermDisposable;
+  };
   cols: number;
   rows: number;
   element?: HTMLElement;
@@ -1346,11 +1350,14 @@ export default function initTerminalApp(root: HTMLElement, api: AppApi, host: Ho
     ui.status.setAttribute('aria-label', status ? `Terminal status: ${status}` : '');
   }
 
+  let brokerOwnsCursorReports = false;
+
   function handleServerFrame(frame: ServerFrame): void {
     if (frame.type === 'checkpoint') {
       if (!state.term || frame.request_id !== state.attachRequestId) return;
       if (frame.shell_id !== state.wsDesiredId) return;
       state.checkpointReady = false;
+      brokerOwnsCursorReports = frame.broker_cpr === true;
       state.lastSeqApplied = frame.sequence;
       state.term.reset();
       if (state.term.cols !== frame.cols || state.term.rows !== frame.rows) {
@@ -1649,6 +1656,13 @@ export default function initTerminalApp(root: HTMLElement, api: AppApi, host: Ho
     if (webFontsAddon) {
       term.loadAddon(webFontsAddon);
     }
+    // Intercept only DSR 6 and DEC private DSR 6 in the parser. Existing
+    // brokers omit the capability and still need the browser's response.
+    brokerOwnsCursorReports = false;
+    const consumeCursorQuery = (params: (number | number[])[]) =>
+      brokerOwnsCursorReports && params[0] === 6;
+    term.parser.registerCsiHandler({ final: 'n' }, consumeCursorQuery);
+    term.parser.registerCsiHandler({ prefix: '?', final: 'n' }, consumeCursorQuery);
     term.open(ui.termContainer);
     try {
       webglBinding = attachTerminalWebgl(term, Webgl, () => setStatus('WebGL context lost. Reopen the terminal.'));
