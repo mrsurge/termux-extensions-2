@@ -26,6 +26,7 @@ PACKAGE_JSON: Final = APP_ROOT / "package.json"
 PACKAGE_LOCK: Final = APP_ROOT / "package-lock.json"
 RUNTIME_PACKAGES: Final = (
     "@msgpack/msgpack",
+    "ws",
     "node-pty",
     "@xterm/addon-serialize",
     "@xterm/headless",
@@ -67,6 +68,23 @@ def resolve_node_toolchain() -> tuple[Path, Path]:
 
 def _toolchain_env(node_binary: Path) -> dict[str, str]:
     return node_toolchain_env(node_binary)
+
+
+def broker_executable(node_binary: Path) -> Path:
+    # A packaged node command can be a Python launcher. FWS must supervise
+    # the actual listener so Rust can verify the Unix peer against its PID.
+    try:
+        result = subprocess.run(
+            [str(node_binary), "-p", "process.execPath"],
+            env=_toolchain_env(node_binary), capture_output=True, text=True,
+            timeout=15, check=True,
+        )
+    except (OSError, subprocess.SubprocessError) as exc:
+        raise NodeRuntimeError(f"Cannot resolve terminal Node executable: {exc}") from exc
+    executable = Path(result.stdout.strip())
+    if not executable.is_absolute() or not executable.is_file() or not os.access(executable, os.X_OK):
+        raise NodeRuntimeError("Invalid terminal Node executable")
+    return executable
 
 
 def _node_identity(node_binary: Path) -> dict[str, str]:

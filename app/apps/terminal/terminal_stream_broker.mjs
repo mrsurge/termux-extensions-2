@@ -1,10 +1,12 @@
 import process from 'node:process';
+import { createServer } from 'node:http';
 import { realpathSync } from 'node:fs';
 import {
   asBytes,
   encodePipeFrame,
   isRecord,
   PipeFrameDecoder,
+  MAX_TERMINAL_FRAME_BYTES,
   TERMINAL_STREAM_CODEC,
 } from './terminal_stream_protocol.mjs';
 import { requireTerminalNodeModule } from './terminal_node_modules.mjs';
@@ -128,7 +130,101 @@ let sequence = 0;
 let operationQueue = Promise.resolve();
 let outputQueue = Promise.resolve();
 
+const endpoint = process.env.TERMINAL_STREAM_SOCKET;
+const clients = new Set();
+const { encode, decode } = requireTerminalNodeModule('@msgpack/msgpack');
+let pipeAttached = !endpoint;
+let listener;
+
+function deliver(socket, bytes) {
+  if (socket.readyState !== socket.OPEN) return;
+  // Never stall the PTY or other viewers on a slow client. Reconnects
+  // restore state from the headless parser at a new sequence boundary.
+  if (bytes.length > MAX_TERMINAL_FRAME_BYTES ||
+      socket.bufferedAmount + bytes.length > MAX_TERMINAL_FRAME_BYTES) {
+    socket.terminate();
+    return;
+  }
+  socket.send(bytes, { binary: true }, error => {
+    if (error) socket.terminate();
+  });
+}
+
+function acceptClient(socket, request) {
+  const shellId = /^\/terminal\/([a-zA-Z0-9_-]+)$/.exec(request.url)?.[1];
+  if (!shellId || closed) return socket.terminate();
+  const timer = setTimeout(() => socket.terminate(), 10000);
+  socket.on('close', () => {
+    clearTimeout(timer);
+    clients.delete(socket);
+  });
+  socket.on('error', () => socket.terminate());
+  socket.on('message', (bytes, binary) => {
+    // One inbound command per connection in the shared ordered queue.
+    socket.pause();
+    enqueueOperation('websocket command', async () => {
+      if (closed || socket.readyState !== socket.OPEN) return;
+      try {
+        if (!binary) throw Error('Expected binary MessagePack');
+        const message = decode(bytes);
+        if (!isRecord(message)) throw Error('Invalid terminal message');
+        const attaching = !clients.has(socket);
+        if (attaching) {
+          if (message.type !== 'attach' || message.shell_id !== shellId ||
+              typeof message.request_id !== 'string' || !message.request_id.trim()) {
+            throw Error('Expected matching shell attach');
+          }
+        } else if (!['input', 'resize', 'ping', 'destroy'].includes(message.type)) {
+          throw Error('Unsupported terminal command');
+        }
+        if (message.type === 'input' && !asBytes(message.data)) throw Error('Expected binary input');
+        if (attaching || message.type === 'resize') {
+          for (const size of [message.cols, message.rows]) {
+            if (size !== undefined && (!Number.isSafeInteger(size) || size < 1 || size > 4096))
+              throw Error('Invalid terminal dimensions');
+          }
+        }
+        // PTY output and attaches share operationQueue. Nothing can advance
+        // sequence between serialization, enqueueing the checkpoint and join.
+        await handleControlMessage(message, reply => {
+          if (attaching) reply.shell_id = shellId;
+          deliver(socket, encode(reply));
+        });
+        if (attaching && socket.readyState === socket.OPEN) {
+          clearTimeout(timer);
+          clients.add(socket);
+        }
+      } catch (error) {
+        const fatal = !clients.has(socket);
+        deliver(socket, encode({ type: 'error', code: fatal ? 'invalid_attach' : 'invalid_message',
+          message: error.message, fatal }));
+        if (fatal) socket.close(1008);
+      }
+    }).finally(() => socket.resume());
+  });
+}
+
+if (endpoint) {
+  const { WebSocketServer } = requireTerminalNodeModule('ws');
+  listener = createServer((_req, res) => res.writeHead(404).end());
+  const server = new WebSocketServer({ server: listener, maxPayload: MAX_TERMINAL_FRAME_BYTES,
+    perMessageDeflate: false });
+  server.on('connection', acceptClient);
+  server.on('error', error => logError('terminal listener failed', error));
+  listener.on('error', error => {
+    pipeAttached = true;
+    logError('using pipe transport', error);
+  });
+  listener.listen(endpoint);
+}
+
 function sendFrame(message) {
+  if (clients.size && ['output', 'exit', 'error'].includes(message.type)) {
+    const bytes = encode(message);
+    for (const socket of clients) deliver(socket, bytes);
+  }
+  if (!pipeAttached && message.type === 'output') return;
+
   const frame = encodePipeFrame(message);
   outputQueue = outputQueue.then(() => new Promise((resolve, reject) => {
     process.stdout.write(frame, (error) => {
@@ -165,7 +261,7 @@ function resizeTerminal(nextCols, nextRows) {
   stateTerminal.resize(cols, rows);
 }
 
-async function handleControlMessage(message) {
+async function handleControlMessage(message, respond = sendFrame) {
   if (!isRecord(message)) {
     return;
   }
@@ -189,7 +285,7 @@ async function handleControlMessage(message) {
     const encodingState = '\x1b[?1006l\x1b[?1016l'
       + (mouseEncoding === 'SGR' ? '\x1b[?1006h' : mouseEncoding === 'SGR_PIXELS' ? '\x1b[?1016h' : '');
     const checkpointState = serializeAddon.serialize({ scrollback }) + encodingState;
-    await sendFrame({
+    await respond({
       type: 'checkpoint',
       broker_cpr: true,
       request_id: requestId,
@@ -217,7 +313,7 @@ async function handleControlMessage(message) {
   }
 
   if (type === 'ping') {
-    await sendFrame({ type: 'pong', request_id: String(message.request_id || '') });
+    await respond({ type: 'pong', request_id: String(message.request_id || '') });
     return;
   }
 
@@ -247,14 +343,22 @@ pty.onExit(({ exitCode, signal }) => {
     if (closed) return;
     closed = true;
     sequence += 1;
+    listener?.close();
     await sendFrame({
       type: 'exit',
       sequence,
       exit_code: typeof exitCode === 'number' ? exitCode : null,
       reason: signal ? `signal:${signal}` : 'exited',
-    });
+    }).catch(error => logError('exit pipe unavailable', error));
+    for (const socket of clients) socket.close(1000);
+    if (clients.size) {
+      await Promise.race([
+        Promise.all([...clients].map(socket => new Promise(resolve => socket.once('close', resolve)))),
+        new Promise(resolve => setTimeout(resolve, 500)),
+      ]);
+    }
     stateTerminal.dispose();
-    await outputQueue;
+    await outputQueue.catch(() => {});
     process.exit(typeof exitCode === 'number' ? exitCode : 0);
   });
 });
@@ -269,7 +373,14 @@ process.stdin.on('data', (chunk) => {
     return;
   }
   for (const message of messages) {
-    enqueueOperation('control message', () => handleControlMessage(message));
+    enqueueOperation('control message', () => {
+      if (message.type === 'attach') pipeAttached = true;
+      if (message.type === 'detach_pipe') {
+        pipeAttached = false;
+        return;
+      }
+      return handleControlMessage(message);
+    });
   }
 });
 

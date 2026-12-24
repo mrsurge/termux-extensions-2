@@ -13,7 +13,7 @@ def packaged_terminal_root(identity: dict[str, str]) -> Path | None:
     binary = modules / "node-pty" / "prebuilds" / "-".join(target) / "pty.node"
     if not binary.is_file():
         return None
-    for entry in ("node-pty/lib/index.js", "@msgpack/msgpack/dist.cjs/index.cjs",
+    for entry in ("ws/index.js", "node-pty/lib/index.js", "@msgpack/msgpack/dist.cjs/index.cjs",
                   "@xterm/headless/lib-headless/xterm-headless.js", "@xterm/addon-serialize/lib/addon-serialize.js"):
         if not (modules / entry).is_file():
             return None

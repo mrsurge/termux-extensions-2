@@ -8,6 +8,7 @@ root = Path(__file__).resolve().parent
 modules = Path(sys.argv[1])
 lock = json.loads((root.parents[1] / "app/apps/terminal/package-lock.json").read_text())["packages"]
 files = {
+    "ws": ["index.js", "lib/*.js"],
     "node-pty": ["lib/index.js", "lib/unixTerminal.js", "lib/eventEmitter2.js", "lib/utils.js", "lib/terminal.js"],
     "@xterm/headless": ["lib-headless/xterm-headless.js"],
     "@xterm/addon-serialize": ["lib/addon-serialize.js"],

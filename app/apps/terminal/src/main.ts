@@ -1273,9 +1273,9 @@ export default function initTerminalApp(root: HTMLElement, api: AppApi, host: Ho
     }, { window });
   }
 
-  function wsUrl(): string {
+  function wsUrl(shellId: string): string {
     const proto = location.protocol === 'https:' ? 'wss:' : 'ws:';
-    return `${proto}//${location.host}/ws/app/terminal/terminal?codec=${encodeURIComponent(TERMINAL_STREAM_CODEC)}`;
+    return `${proto}//${location.host}/ws/app/terminal/terminal?codec=${encodeURIComponent(TERMINAL_STREAM_CODEC)}&shell_id=${encodeURIComponent(shellId)}`;
   }
 
   function getTerminalCols(term: XtermTerminalLike | null): number {
@@ -1409,7 +1409,7 @@ export default function initTerminalApp(root: HTMLElement, api: AppApi, host: Ho
     state.wsDesiredId = shellId;
     clearSocket();
 
-    const ws = new ReconnectingWebSocket(wsUrl(), [], {
+    const ws = new ReconnectingWebSocket(wsUrl(shellId), [], {
       minReconnectionDelay: 400,
       maxReconnectionDelay: 4000,
       reconnectionDelayGrowFactor: 1.4,

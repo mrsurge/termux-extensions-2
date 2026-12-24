@@ -41,3 +41,8 @@ worktrees/*
 .repo_memory.md
 .repo_memory_old.md
 OLD/
+
+# Locked standalone terminal WebSocket runtime for release wheels
+!vendor/terminal-runtime/packages/
+vendor/terminal-runtime/packages/*
+!vendor/terminal-runtime/packages/ws/

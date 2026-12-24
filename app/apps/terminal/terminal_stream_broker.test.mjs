@@ -155,3 +155,61 @@ os.write(1, b'PASSED')
     child.kill();
   }
 });
+
+test('direct clients get ordered checkpoints and shared output without pipe copies',
+  { timeout: 12000, skip: process.platform === 'win32' }, async t => {
+    const { mkdtempSync, rmSync } = await import('node:fs');
+    const { tmpdir } = await import('node:os');
+    const { join } = await import('node:path');
+    const { once, on } = await import('node:events');
+    const { encode, decode } = requireTerminalNodeModule('@msgpack/msgpack');
+    const WebSocket = requireTerminalNodeModule('ws');
+    const dir = mkdtempSync(join(tmpdir(), 'terminal-test-'));
+    const path = join(dir, 'broker.sock');
+    const child = spawn(process.execPath, ['./terminal_stream_broker.mjs'], {
+      env: { ...process.env, TERMINAL_STREAM_SOCKET: path,
+        TERMINAL_STREAM_SHELL_CMD_JSON: JSON.stringify(['sh', '-i']) }
+    });
+    const sockets = [];
+    t.after(() => {
+      for (const ws of sockets) ws.terminate();
+      child.kill();
+      rmSync(dir, { recursive: true, force: true });
+    });
+    const frames = [];
+    const decoder = new PipeFrameDecoder();
+    child.stdout.on('data', chunk => frames.push(...decoder.push(chunk)));
+    while (!frames.some(frame => frame.type === 'ready')) await once(child.stdout, 'data');
+    async function attach(id) {
+      const ws = new WebSocket('ws+unix:' + path + ':/terminal/test');
+      sockets.push(ws);
+      const messages = on(ws, 'message');
+      const next = async () => decode((await messages.next()).value[0]);
+      await once(ws, 'open');
+      ws.send(encode({ type: 'attach', shell_id: id, request_id: 'same', cols: 90, rows: 25 }));
+      return { ws, next, checkpoint: await next() };
+    }
+    assert.equal((await attach('other')).checkpoint.fatal, true);
+    const a = await attach('test');
+    const b = await attach('test');
+    for (const client of [a,b]) {
+      assert.equal(client.checkpoint.type, 'checkpoint');
+      assert.equal(client.checkpoint.broker_cpr, true);
+      assert.equal(client.checkpoint.shell_id, 'test');
+    }
+    a.ws.send(encode({ type: 'input', data: Buffer.from("printf 'CHECK%s\\n' POINT\n") }));
+    for (const client of [a,b]) {
+      let text = '';
+      let seq = client.checkpoint.sequence;
+      while (!text.includes('CHECKPOINT')) {
+        const frame = await client.next();
+        assert.equal(frame.type, 'output');
+        assert.equal(frame.sequence, ++seq);
+        text += Buffer.from(frame.data).toString();
+      }
+    }
+    a.ws.close();
+    const reconnect = await attach('test');
+    assert.match(Buffer.from(reconnect.checkpoint.state).toString(), /CHECKPOINT/);
+    assert.ok(!frames.some(frame => frame.type === 'output'));
+  });

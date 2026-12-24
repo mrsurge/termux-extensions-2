@@ -207,6 +207,65 @@ pub(crate) async fn bridge_websocket(
     };
     trace("upstream_connected");
 
+    relay_frames(socket, upstream).await;
+    trace("bridge_closed");
+}
+
+#[cfg(unix)]
+pub(crate) async fn direct_terminal(
+    client: &reqwest::Client,
+    port: u16,
+    query: &str,
+) -> Option<tokio_tungstenite::WebSocketStream<tokio::net::UnixStream>> {
+    let mut params = url::form_urlencoded::parse(query.as_bytes());
+    let id = params.find(|(key, _)| key == "shell_id")?.1;
+    if id.is_empty()
+        || !id
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-')
+    {
+        return None;
+    }
+    let codecs: Vec<_> = url::form_urlencoded::parse(query.as_bytes())
+        .filter(|(key, _)| key == "codec")
+        .collect();
+    if codecs.len() != 1 || codecs[0].1 != "msgpack-v1" {
+        return None;
+    }
+    // Only the running Terminal worker can resolve a live shell to a broker.
+    // The browser never supplies a socket path or an upstream port.
+    let response = client
+        .get(format!("http://127.0.0.1:{port}/shells/{id}/broker"))
+        .send()
+        .await
+        .ok()?
+        .error_for_status()
+        .ok()?;
+    #[derive(serde::Deserialize)]
+    struct Broker {
+        endpoint: String,
+        pid: i32,
+    }
+    let broker: Broker = serde_json::from_slice(&response.bytes().await.ok()?).ok()?;
+    let stream = tokio::net::UnixStream::connect(broker.endpoint)
+        .await
+        .ok()?;
+    #[cfg(any(target_os = "linux", target_os = "android"))]
+    if stream.peer_cred().ok()?.pid() != Some(broker.pid) {
+        return None;
+    }
+    let (ws, _) = tokio_tungstenite::client_async(format!("ws://localhost/terminal/{id}"), stream)
+        .await
+        .ok()?;
+    Some(ws)
+}
+
+pub(crate) async fn relay_frames<S>(
+    socket: WebSocket,
+    upstream: tokio_tungstenite::WebSocketStream<S>,
+) where
+    S: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin,
+{
     // The websocket bridge is deliberately protocol-agnostic: text, binary,
     // ping/pong, and close frames pass through without interpreting Socket.IO.
     let (mut client_tx, mut client_rx) = socket.split();
@@ -250,7 +309,6 @@ pub(crate) async fn bridge_websocket(
         _ = client_to_upstream => {}
         _ = upstream_to_client => {}
     }
-    trace("bridge_closed");
 }
 
 fn axum_to_upstream_ws_message(message: Message) -> (Option<UpstreamWsMessage>, bool) {
@@ -362,6 +420,49 @@ mod tests {
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
     use super::{proxy_streaming_http_request, should_forward_response_header};
+
+    // Test-only loopback listener for comparing both paths against the same
+    // isolated Terminal ASGI worker and disposable Node PTY.
+    #[cfg(unix)]
+    #[tokio::test]
+    #[ignore = "requires an isolated Terminal worker"]
+    async fn terminal_transport_probe() {
+        use axum::{Router, extract::ws::WebSocketUpgrade, routing::get};
+        let port: u16 = std::env::var("TERMINAL_TEST_PORT")
+            .unwrap()
+            .parse()
+            .unwrap();
+        let app = Router::new().route(
+            "/{mode}",
+            get(
+                move |ws: WebSocketUpgrade,
+                      axum::extract::Path(mode): axum::extract::Path<String>| async move {
+                    if mode == "direct" {
+                        let stream = super::direct_terminal(
+                            &reqwest::Client::new(),
+                            port,
+                            "codec=msgpack-v1&shell_id=test",
+                        )
+                        .await
+                        .unwrap();
+                        ws.on_upgrade(move |socket| super::relay_frames(socket, stream))
+                    } else {
+                        ws.on_upgrade(move |socket| {
+                            super::bridge_websocket(
+                                socket,
+                                format!("ws://127.0.0.1:{port}/ws/terminal?codec=msgpack-v1"),
+                                HeaderMap::new(),
+                                "test",
+                            )
+                        })
+                    }
+                },
+            ),
+        );
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        println!("RELAY {}", listener.local_addr().unwrap());
+        axum::serve(listener, app).await.unwrap();
+    }
 
     // Reproduce cold WBA startup without stopping a live framework service.
     #[tokio::test]

@@ -37,7 +37,7 @@ from .terminal_stream_protocol import (
     pack_message,
     unpack_message,
 )
-from .node_runtime import NodeRuntimeError, ensure_terminal_node_runtime
+from .node_runtime import NodeRuntimeError, broker_executable, ensure_terminal_node_runtime
 
 APP_ID = str(os.environ.get("TE_APP_ID") or "terminal").strip() or "terminal"
 APP_BASE_URL = "/app/terminal"
@@ -219,6 +219,7 @@ class TerminalSession:
     reader_task: asyncio.Task[None] | None = None
     last_sequence: int = 0
     exit_payload: JsonObject | None = None
+    direct_capable: bool = False
 
 
 _sessions: dict[str, TerminalSession] = {}
@@ -502,6 +503,33 @@ async def _ensure_live_broker_io(shell_id: str) -> bool:
     return True
 
 
+def _broker_endpoint() -> str:
+    # Keep the listener private to this user. Long paths and non-Unix hosts
+    # retain the framed pipe protocol.
+    if os.name != "posix":
+        return ""
+    directory = Path.home() / ".cache" / "te2" / "terminal-sockets"
+    try:
+        directory.mkdir(mode=0o700, parents=True, exist_ok=True)
+        info = directory.stat()
+    except OSError:
+        return ""
+    if info.st_uid != os.getuid() or info.st_mode & 0o077:
+        return ""
+    path = str(directory / (uuid.uuid4().hex + ".sock"))
+    return path if len(os.fsencode(path)) < 104 else ""
+
+
+async def broker_endpoint(shell_id: str) -> JsonObject:
+    record = await _get_alive(shell_id)
+    if not record:
+        raise HTTPException(404, "No active terminal")
+    endpoint = record.env_overrides.get("TERMINAL_STREAM_SOCKET", "")
+    if not endpoint or not Path(endpoint).is_socket():
+        raise HTTPException(404, "No direct terminal broker")
+    return {"endpoint": endpoint, "pid": record.pid}
+
+
 async def _create_shell_record(payload: CreateShellRequest | None = None) -> JsonObject:
     request = payload or CreateShellRequest()
     # Explicit legacy commands bypass the configured default.
@@ -514,6 +542,7 @@ async def _create_shell_record(payload: CreateShellRequest | None = None) -> Jso
 
     try:
         node_runtime = await asyncio.to_thread(ensure_terminal_node_runtime)
+        executable = await asyncio.to_thread(broker_executable, node_runtime.node_binary)
     except NodeRuntimeError as exc:
         raise HTTPException(status_code=503, detail=str(exc)) from exc
 
@@ -527,7 +556,8 @@ async def _create_shell_record(payload: CreateShellRequest | None = None) -> Jso
             ctx={
                 "APP_ID": APP_ID,
                 "BROKER_ENTRY": str(BROKER_ENTRY),
-                "NODE_BIN": str(node_runtime.node_binary),
+                "BROKER_SOCKET": _broker_endpoint(),
+                "NODE_BIN": str(executable),
                 "NODE_PATH": node_runtime.executable_path,
                 "CHILD_PATH": _child_shell_path(),
                 "WORKER_PREFIX": sys.prefix if sys.prefix != sys.base_prefix else "",
@@ -555,6 +585,11 @@ async def _drop_connection(session: TerminalSession, conn_id: str) -> None:
         connection = session.connections.pop(conn_id, None)
         if connection is not None and connection.attach_request_id:
             _ = session.pending_attach.pop(connection.attach_request_id, None)
+        # Serialize the last detach with new attaches so a late detach
+        # cannot turn off the pipe underneath a replacement client.
+        if connection and session.direct_capable and not session.connections:
+            with suppress(RuntimeError, OSError):
+                await _write_pipe_message(session, {"type": "detach_pipe"})
     if connection is not None:
         with suppress(asyncio.QueueFull):
             connection.queue.put_nowait(None)
@@ -712,6 +747,8 @@ async def _get_or_create_session(shell_id: str) -> TerminalSession:
             shell_id=shell_id,
             output_subscription=output_subscription,
         )
+        record = await manager.get_shell(shell_id)
+        session.direct_capable = bool(record and record.env_overrides.get("TERMINAL_STREAM_SOCKET"))
         session.reader_task = asyncio.create_task(
             _session_output_loop(session, manager),
             name=f"terminal-reader-{shell_id}",
@@ -1176,7 +1213,7 @@ async def terminal_ws(websocket: WebSocket) -> None:
 
 
 from .terminal_lifecycle import (
-    TERMINAL_LIFECYCLE_ASGI_APP,
+    TERMINAL_LIFECYCLE_ASGI_APP as TERMINAL_LIFECYCLE_ASGI_APP,
     TerminalLifecycleHandlers,
     configure_terminal_lifecycle,
 )

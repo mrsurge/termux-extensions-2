@@ -101,6 +101,22 @@ async fn proxy_app_websocket(
         );
     };
 
+    #[cfg(unix)]
+    if app_id == "terminal" && route == "terminal" {
+        // Keep old brokers and pre-upgrade clients on the existing pipe relay.
+        let direct = crate::proxy_transport::direct_terminal(
+            state.http_client(),
+            running_app.port,
+            uri.query().unwrap_or_default(),
+        );
+        if let Ok(Some(upstream)) =
+            tokio::time::timeout(std::time::Duration::from_secs(2), direct).await
+        {
+            return ws
+                .on_upgrade(move |socket| crate::proxy_transport::relay_frames(socket, upstream))
+                .into_response();
+        }
+    }
     // Generic app websocket routes preserve the Python framework shape:
     // `/ws/app/<app>/<route>` maps to `/ws/<route>` on the running worker.
     let upstream_path = format!("/ws/{}", route.trim_start_matches('/'));

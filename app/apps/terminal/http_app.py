@@ -53,6 +53,8 @@ class TerminalASGI:
             methods = ("POST",)
         elif path == "/shells":
             methods = ("GET", "POST")
+        elif shell_id and len(parts) == 3 and action == "broker":
+            methods = ("GET",)
         elif shell_id and len(parts) == 2:
             methods = ("GET", "DELETE")
         elif shell_id and len(parts) == 3 and action in {"input", "resize", "action"}:
@@ -67,6 +69,8 @@ class TerminalASGI:
         if method == "GET":
             if path == "/sidebar/cwd":
                 result = await backend.get_sidebar_cwd()
+            elif action == "broker":
+                result = await backend.broker_endpoint(shell_id)
             elif path == "/shells":
                 result = await backend.list_shells()
             else:
