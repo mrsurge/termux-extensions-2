@@ -288,6 +288,7 @@ export function createFileTabsController(deps: FileTabsControllerDeps) {
   let openRevision = 0;
   let projectGeneration = 0;
   let activePath = '';
+  let indicatorCleanup: ReturnType<typeof setTimeout> | undefined;
   let indicatorTransition: { from: string; started: number } | null = null;
   deps.track.dataset.editorArea = deps.otherWindow === 'Main' ? 'secondary' : 'primary';
   let recents: RecentFileEntry[] = [];
@@ -616,8 +617,18 @@ export function createFileTabsController(deps: FileTabsControllerDeps) {
     if (disposed) return;
     const previous = activePath;
     activePath = clientForegroundPath(state);
-    if (previous && previous !== activePath)
+    if (previous && previous !== activePath) {
+      clearTimeout(indicatorCleanup);
       indicatorTransition = {from: previous, started: performance.now()};
+      indicatorCleanup = setTimeout(() => {
+        indicatorCleanup = undefined;
+        indicatorTransition = null;
+        for (const tab of deps.track.querySelectorAll<HTMLElement>('.indicator-enter, .indicator-exit')) {
+          tab.classList.remove('indicator-enter', 'indicator-exit');
+          tab.style.animationDelay = '';
+        }
+      }, 200);
+    }
     render();
     projectActiveDraftState();
     scheduleActiveTabReveal();
@@ -876,6 +887,7 @@ export function createFileTabsController(deps: FileTabsControllerDeps) {
   function dispose(): void {
     if (disposed) return;
     disposed = true;
+    clearTimeout(indicatorCleanup);
     cancelUiFrame(activeTabRevealFrame);
     activeTabRevealFrame = null;
     closeContextMenu();
