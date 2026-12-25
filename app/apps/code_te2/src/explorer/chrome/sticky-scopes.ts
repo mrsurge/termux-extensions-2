@@ -653,10 +653,30 @@ export function createExplorerStickyScopes({
     rowEl.append(icon, text, actions);
   }
 
+  // Read the whole stack before writing any slots. Computed styles are live,
+  // so copy the values now to avoid forcing layout again for every ancestor.
+  function measureScopes(groups: HTMLLIElement[][]) {
+    const bodyRect = container!.getBoundingClientRect();
+    return groups.map(([source], depth) => {
+      const srcRect = source.getBoundingClientRect();
+      const parent = groups[depth - 1]?.[0];
+      if (parent) {
+        try {
+          const cs = window.getComputedStyle(parent);
+          return { bodyRect, srcRect, color: cs.backgroundColor, image: cs.backgroundImage };
+        } catch {
+          // Keep the transparent fallback if the parent style is unavailable.
+        }
+      }
+      return { bodyRect, srcRect, color: '', image: '' };
+    });
+  }
+
   function fillRowFromSources(
     group: HTMLLIElement[],
     depth: number,
-    rebuild = true,
+    measurement: ReturnType<typeof measureScopes>[number],
+    rebuild: boolean,
   ): void {
     const srcLi = group[0];
     const menuSource = group[group.length - 1];
@@ -672,8 +692,7 @@ export function createExplorerStickyScopes({
 
     // Match the source node's horizontal geometry (indent + width) so
     // sticky rows line up with their real DOM counterparts.
-    const bodyRect = container!.getBoundingClientRect();
-    const srcRect = srcLi.getBoundingClientRect();
+    const { bodyRect, srcRect } = measurement;
     if (isElementVisibleRect(bodyRect) && isElementVisibleRect(srcRect)) {
       const left = srcRect.left - bodyRect.left;
       const right = bodyRect.right - srcRect.right;
@@ -706,20 +725,8 @@ export function createExplorerStickyScopes({
 
     // Underlay background should match the *parent* scope's background so
     // nested sticky cards reveal the same color as the real nested tree.
-    const parentLi = depth > 0 ? stickySourceGroups[depth - 1]?.[0] : null;
-    try {
-      if (parentLi) {
-        const cs = window.getComputedStyle(parentLi);
-        underlayEl.style.backgroundColor = cs.backgroundColor || '';
-        underlayEl.style.backgroundImage = cs.backgroundImage || '';
-      } else {
-        underlayEl.style.backgroundColor = '';
-        underlayEl.style.backgroundImage = '';
-      }
-    } catch {
-      underlayEl.style.backgroundColor = '';
-      underlayEl.style.backgroundImage = '';
-    }
+    underlayEl.style.backgroundColor = measurement.color || '';
+    underlayEl.style.backgroundImage = measurement.image || '';
 
     copyExplorerVisualClasses(menuSource, rowEl);
     rowEl.dataset.actualGitStatus = menuSource.dataset.actualGitStatus || '';
@@ -789,17 +796,9 @@ export function createExplorerStickyScopes({
     if (rootSource) syncStickyRootSearchChrome(rootSource, rowEl);
   }
 
-  function renderChain(groups: HTMLLIElement[][]): void {
-    stickySourceGroups = groups.map((group) => group.slice());
-    ensureSlotCount(groups.length);
-    groups.forEach((group, depth) => {
-      fillRowFromSources(group, depth, true);
-    });
-  }
-
-  function applyPushTransforms(): void {
-    if (!stickySlots.length || !stickySourceGroups.length) return;
-    const containerRect = container!.getBoundingClientRect();
+  function applyPushTransforms(measurements: ReturnType<typeof measureScopes>): void {
+    if (!measurements.length) return;
+    const containerRect = measurements[0].bodyRect;
     if (!isElementVisibleRect(containerRect)) return;
     const listTop = containerRect.top + PADDING_TOP;
 
@@ -813,7 +812,7 @@ export function createExplorerStickyScopes({
       if (!slotEl || !srcLi || !underlayEl) continue;
 
       let push = 0;
-      const scopeRect = srcLi.getBoundingClientRect();
+      const scopeRect = measurements[depth].srcRect;
       if (isElementVisibleRect(scopeRect)) {
         // The directory <li> encloses its complete rendered subtree. Its
         // border-box bottom is therefore the exact scope boundary, including
@@ -955,15 +954,15 @@ export function createExplorerStickyScopes({
 
     if (!sameIdentityChain) {
       lastKey = key;
-      renderChain(groups);
-    } else {
-      // Keep geometry, labels, and visual classes fresh without cloning source DOM.
-      groups.forEach((group, depth) => {
-        fillRowFromSources(group, depth, false);
-      });
+      stickySourceGroups = groups.map((group) => group.slice());
     }
+    const measurements = measureScopes(groups);
+    if (!sameIdentityChain) ensureSlotCount(groups.length);
+    groups.forEach((group, depth) => {
+      fillRowFromSources(group, depth, measurements[depth], !sameIdentityChain);
+    });
 
-    applyPushTransforms();
+    applyPushTransforms(measurements);
 
     // If we held the old chain for stability, ensure we sample again on the next
     // animation frame so the overlay can converge without requiring user scroll.
