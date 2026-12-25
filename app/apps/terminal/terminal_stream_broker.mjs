@@ -1,3 +1,4 @@
+import { Projection } from './terminal_projection.mjs';
 import process from 'node:process';
 import { createServer } from 'node:http';
 import { realpathSync } from 'node:fs';
@@ -132,6 +133,23 @@ let outputQueue = Promise.resolve();
 
 const endpoint = process.env.TERMINAL_STREAM_SOCKET;
 const clients = new Set();
+const projections = new Map();
+let pending;
+function publish(socket, view, force = false) {
+  const frame = view.project(stateTerminal, force);
+  if (frame) deliver(socket, encode(frame));
+}
+function invalidate() {
+  if (!projections.size || pending) return;
+  // Fold adjacent PTY chunks into a single projection after parsing.
+  pending = setTimeout(() => {
+    pending = undefined;
+    enqueueOperation('projection', () => {
+      if (closed || stateTerminal._core.coreService.decPrivateModes.synchronizedOutput) return;
+      for (const [socket, view] of projections) publish(socket, view);
+    });
+  }, 16);
+}
 const { encode, decode } = requireTerminalNodeModule('@msgpack/msgpack');
 let pipeAttached = !endpoint;
 let listener;
@@ -157,6 +175,7 @@ function acceptClient(socket, request) {
   socket.on('close', () => {
     clearTimeout(timer);
     clients.delete(socket);
+    projections.delete(socket);
   });
   socket.on('error', () => socket.terminate());
   socket.on('message', (bytes, binary) => {
@@ -174,7 +193,7 @@ function acceptClient(socket, request) {
               typeof message.request_id !== 'string' || !message.request_id.trim()) {
             throw Error('Expected matching shell attach');
           }
-        } else if (!['input', 'resize', 'ping', 'destroy'].includes(message.type)) {
+        } else if (!['input', 'resize', 'ping', 'destroy', 'viewport'].includes(message.type)) {
           throw Error('Unsupported terminal command');
         }
         if (message.type === 'input' && !asBytes(message.data)) throw Error('Expected binary input');
@@ -186,7 +205,17 @@ function acceptClient(socket, request) {
         }
         // PTY output and attaches share operationQueue. Nothing can advance
         // sequence between serialization, enqueueing the checkpoint and join.
-        await handleControlMessage(message, reply => {
+        if (attaching && message.projection === 1) {
+          resizeTerminal(message.cols, message.rows);
+          const view = new Projection();
+          publish(socket, view, true);
+          projections.set(socket, view);
+        } else if (message.type === 'viewport') {
+          const view = projections.get(socket);
+          if (!view || !Number.isSafeInteger(message.delta)) throw Error('Invalid viewport');
+          view.offset = message.delta ? view.offset + message.delta : 0;
+          publish(socket, view);
+        } else await handleControlMessage(message, reply => {
           if (attaching) reply.shell_id = shellId;
           deliver(socket, encode(reply));
         });
@@ -220,8 +249,11 @@ if (endpoint) {
 
 function sendFrame(message) {
   if (clients.size && ['output', 'exit', 'error'].includes(message.type)) {
-    const bytes = encode(message);
-    for (const socket of clients) deliver(socket, bytes);
+    let bytes;
+    for (const socket of clients) {
+      if (message.type === 'output' && projections.has(socket)) continue;
+      deliver(socket, bytes ??= encode(message));
+    }
   }
   if (!pipeAttached && message.type === 'output') return;
 
@@ -255,10 +287,14 @@ function enqueueOperation(label, operation) {
 }
 
 function resizeTerminal(nextCols, nextRows) {
-  cols = parsePositiveInt(nextCols, cols);
-  rows = parsePositiveInt(nextRows, rows);
-  pty.resize(cols, rows);
-  stateTerminal.resize(cols, rows);
+  const width = parsePositiveInt(nextCols, cols);
+  const height = parsePositiveInt(nextRows, rows);
+  if (width === cols && height === rows) return;
+  pty.resize(width, height);
+  stateTerminal.resize(width, height);
+  cols = width;
+  rows = height;
+  invalidate();
 }
 
 async function handleControlMessage(message, respond = sendFrame) {
@@ -303,7 +339,7 @@ async function handleControlMessage(message, respond = sendFrame) {
     if (!data || data.byteLength === 0) {
       return;
     }
-    pty.write(Buffer.from(data).toString('utf8'));
+    pty.write(Buffer.from(data));
     return;
   }
 
@@ -329,7 +365,12 @@ pty.onData((data) => {
   enqueueOperation('pty output', async () => {
     if (closed) return;
     sequence += 1;
+    const base = stateTerminal.buffer.active.baseY;
     await writeHeadless(stateTerminal, data);
+    for (const view of projections.values()) {
+      if (view.offset) view.offset += Math.max(0, stateTerminal.buffer.active.baseY - base);
+    }
+    invalidate();
     await sendFrame({
       type: 'output',
       sequence,
@@ -341,6 +382,7 @@ pty.onData((data) => {
 pty.onExit(({ exitCode, signal }) => {
   enqueueOperation('pty exit', async () => {
     if (closed) return;
+    for (const [socket, view] of projections) publish(socket, view);
     closed = true;
     sequence += 1;
     listener?.close();

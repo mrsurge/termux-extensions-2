@@ -82,6 +82,7 @@ interface LifecycleShellMutationResult extends LifecycleSnapshotResult {
 }
 
 interface ClientAttachMessage {
+  projection: 1;
   type: 'attach';
   request_id: string;
   shell_id: string;
@@ -109,7 +110,7 @@ interface ClientPingMessage {
   request_id: string;
 }
 
-type ClientMessage = ClientAttachMessage | ClientInputMessage | ClientResizeMessage | ClientDestroyMessage | ClientPingMessage;
+type ClientMessage = {type: 'viewport'; delta: number} | ClientAttachMessage | ClientInputMessage | ClientResizeMessage | ClientDestroyMessage | ClientPingMessage;
 
 interface ServerCheckpointFrame {
   broker_cpr?: boolean;
@@ -148,7 +149,47 @@ interface ServerPongFrame {
   request_id?: string;
 }
 
-type ServerFrame = ServerCheckpointFrame | ServerOutputFrame | ServerExitFrame | ServerErrorFrame | ServerPongFrame;
+interface CellFrame {
+  type: 'cells';
+  sequence: number;
+  base: number;
+  full: boolean;
+  cols: number;
+  rows: number;
+  x: number;
+  y: number;
+  alt: boolean;
+  hidden: boolean;
+  offset: number;
+  modes: boolean[];
+  mouse: string;
+  encoding: string;
+  runs: [number, number, number, number, number, number, string | [string]][];
+  wraps: [number, boolean][];
+}
+
+function isCellFrame(value: unknown): value is CellFrame {
+  if (!isObjectRecord(value) || value.type !== 'cells') return false;
+  const nat = (n: unknown): n is number => typeof n === 'number' && Number.isSafeInteger(n) && n >= 0;
+  const {rows, cols} = value;
+  return nat(rows) && rows > 0 && rows <= 4096 && nat(cols) && cols > 0 && cols <= 4096
+    && nat(value.sequence) && nat(value.base) && nat(value.x) && nat(value.y) && nat(value.offset)
+    && typeof value.alt === 'boolean' && typeof value.hidden === 'boolean' && typeof value.full === 'boolean'
+    && typeof value.mouse === 'string' && typeof value.encoding === 'string'
+    && Array.isArray(value.modes) && value.modes.length === 4 && value.modes.every((v: unknown) => typeof v === 'boolean')
+    && Array.isArray(value.wraps) && value.wraps.every((w: unknown) =>
+      Array.isArray(w) && nat(w[0]) && w[0] < rows && typeof w[1] === 'boolean')
+    && Array.isArray(value.runs) && value.runs.every((r: unknown) => {
+      if (!Array.isArray(r) || r.length !== 7) return false;
+      const fields: unknown[] = r;
+      const [row, col, fg, bg, ext, width, text] = fields;
+      return nat(row) && row < rows && nat(col) && col < cols && nat(width) && width <= 2
+        && [fg,bg,ext].every(n => typeof n === 'number' && Number.isInteger(n))
+        && (typeof text === 'string' || (Array.isArray(text) && text.length === 1 && typeof text[0] === 'string'));
+    });
+}
+
+type ServerFrame = CellFrame | ServerCheckpointFrame | ServerOutputFrame | ServerExitFrame | ServerErrorFrame | ServerPongFrame;
 
 interface UiRefs {
   list: HTMLElement;
@@ -230,6 +271,8 @@ interface XtermWebFontsAddonNamespace {
 }
 
 interface XtermTerminalLike {
+  applyProjection(frame: CellFrame): void;
+  onBinary(handler: (data: string) => void): XtermDisposable;
   parser: {
     registerCsiHandler(id: { prefix?: string; final: string }, handler: (params: (number | number[])[]) => boolean): XtermDisposable;
   };
@@ -244,7 +287,7 @@ interface XtermTerminalLike {
       } | undefined;
     };
   };
-  options: { fontSize?: number };
+  options: { fontSize?: number; scrollback?: number };
   open(container: HTMLElement): void;
   focus(): void;
   dispose(): void;
@@ -667,6 +710,7 @@ async function parseServerFrame(raw: unknown): Promise<ServerFrame | null> {
       return null;
     }
     const parsed: unknown = decodeMessagePack(bytes);
+    if (isCellFrame(parsed)) return parsed;
     if (isServerCheckpointFrame(parsed)) return parsed;
     if (isServerOutputFrame(parsed)) return parsed;
     if (isServerExitFrame(parsed)) return parsed;
@@ -1352,13 +1396,40 @@ export default function initTerminalApp(root: HTMLElement, api: AppApi, host: Ho
 
   let brokerOwnsCursorReports = false;
 
+  let projection: CellFrame | undefined;
+  let transportLogged = false;
+  function logTerminalTransport(frameType: 'cells' | 'checkpoint'): void {
+    if (transportLogged) return;
+    transportLogged = true;
+    console.log(`[terminal] stream=${frameType === 'cells' ? 'changed-cells' : 'ansi'} firstFrame=${frameType}`);
+  }
   function handleServerFrame(frame: ServerFrame): void {
+    if (frame.type === 'cells') {
+      if (!state.term) return;
+      if (!frame.full && (!projection || frame.base !== projection.sequence)) {
+        state.ws?.reconnect();
+        return;
+      }
+      if (state.term.options.scrollback !== 0) state.term.options.scrollback = 0;
+      state.term.applyProjection(frame);
+      projection = frame;
+      logTerminalTransport('cells');
+      if (!state.checkpointReady) {
+        state.checkpointReady = true;
+        setStatus('connected');
+        requestFit(6);
+      }
+      return;
+    }
     if (frame.type === 'checkpoint') {
       if (!state.term || frame.request_id !== state.attachRequestId) return;
       if (frame.shell_id !== state.wsDesiredId) return;
+      logTerminalTransport('checkpoint');
       state.checkpointReady = false;
       brokerOwnsCursorReports = frame.broker_cpr === true;
       state.lastSeqApplied = frame.sequence;
+      projection = undefined;
+      state.term.options.scrollback = frame.scrollback;
       state.term.reset();
       if (state.term.cols !== frame.cols || state.term.rows !== frame.rows) {
         state.term.resize(frame.cols, frame.rows);
@@ -1409,6 +1480,7 @@ export default function initTerminalApp(root: HTMLElement, api: AppApi, host: Ho
     state.wsDesiredId = shellId;
     clearSocket();
 
+    projection = undefined;
     const ws = new ReconnectingWebSocket(wsUrl(shellId), [], {
       minReconnectionDelay: 400,
       maxReconnectionDelay: 4000,
@@ -1422,6 +1494,7 @@ export default function initTerminalApp(root: HTMLElement, api: AppApi, host: Ho
 
     ws.addEventListener('open', () => {
       if (state.ws !== ws) return;
+      transportLogged = false;
       const cols = getTerminalCols(state.term);
       const rows = getTerminalRows(state.term);
       const requestId = makeRequestId();
@@ -1429,6 +1502,7 @@ export default function initTerminalApp(root: HTMLElement, api: AppApi, host: Ho
       state.checkpointReady = false;
       const message: ClientAttachMessage = {
         type: 'attach',
+        projection: 1,
         request_id: requestId,
         shell_id: shellId,
         cols,
@@ -1645,7 +1719,7 @@ export default function initTerminalApp(root: HTMLElement, api: AppApi, host: Ho
     const term = new TerminalCtor({
       convertEol: true,
       cursorBlink: true,
-      scrollback: 5000,
+      scrollback: 0,
       fontFamily: TERMINAL_FONT_FAMILY,
       fontSize: getStoredFontSize(),
       theme: {
@@ -1678,14 +1752,27 @@ export default function initTerminalApp(root: HTMLElement, api: AppApi, host: Ho
     state.touchSelection = attachTouchSelection(term);
     const touchSelection = state.touchSelection;
     const disposeMenu = bindTerminalContextMenu(ui.termContainer, term, message => setStatus(message));
+    // Projected history lives on the broker. Leave mouse-reporting TUIs in
+    // control of their wheel events and intercept normal scrollback only.
+    const wheel = (event: WheelEvent) => {
+      if (!projection || projection.alt || projection.mouse !== 'NONE' || !event.deltaY || event.ctrlKey) return;
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      const unit = event.deltaMode === WheelEvent.DOM_DELTA_PAGE ? term.rows :
+        event.deltaMode === WheelEvent.DOM_DELTA_LINE ? 1 : 1 / 16;
+      sendMessage({type: 'viewport', delta: -Math.sign(event.deltaY) * Math.ceil(Math.abs(event.deltaY) * unit)});
+    };
+    ui.termContainer.addEventListener('wheel', wheel, {capture: true, passive: false});
     const cursorBinding = bindTerminalCursor(ui.termContainer, term);
     state.touchSelection = {
       cancelGesture() { touchSelection?.cancelGesture?.(); },
-      dispose() { cursorBinding.dispose(); disposeMenu(); touchSelection?.dispose(); },
+      dispose() { ui.termContainer.removeEventListener('wheel', wheel, true); cursorBinding.dispose(); disposeMenu(); touchSelection?.dispose(); },
     };
     await bindVendoredCtrlHandler(term);
     installVendoredCtrlFocusBinding(term);
+    term.onBinary(data => sendMessage({type: 'input', data: Uint8Array.from(data, c => c.charCodeAt(0))}));
     term.onData((data) => {
+      if (projection?.offset) sendMessage({type: 'viewport', delta: 0});
       queueInput(state.modifiers.shift ? shiftTerminalText(data) : data);
       if (state.modifiers.shiftMode === 'armed') consumeOneShotModifiers();
     });
