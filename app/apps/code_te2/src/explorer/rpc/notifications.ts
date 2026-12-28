@@ -69,6 +69,9 @@ interface ExplorerNotificationHandlerDeps {
   renderBranchLabel(): void;
   initDiffBaseFromBackend(): Promise<void>;
   renderExplorerTree(): void;
+  recordDirectoryListing?(parent: string, entries: unknown, reset?: boolean): void;
+  virtualEnabled?: boolean;
+  refreshVirtualTree?(): void;
   renderEntriesInto(
     containerUl: HTMLElement | null,
     entries: unknown,
@@ -319,7 +322,8 @@ export function createExplorerNotificationHandler(
         dirs.forEach((dir) => {
           if (dir) openDirectories.add(dir);
         });
-        reconcileExplorerNormalTreeOpenDirectories(
+        if (deps.virtualEnabled) deps.refreshVirtualTree?.();
+        else reconcileExplorerNormalTreeOpenDirectories(
           getExplorerNormalTreeList(deps.getTreeElement()),
           dirs,
         );
@@ -329,6 +333,7 @@ export function createExplorerNotificationHandler(
       }
       case EXPLORER_RPC_NOTIFICATIONS.listUpdated: {
         const cwd = getNonEmptyString(payload.cwd) || ".";
+        deps.recordDirectoryListing?.(cwd, payload.entries);
         let treeElement = deps.getTreeElement();
         if (!treeElement) {
           treeElement = document.getElementById("fe-file-tree");
@@ -370,17 +375,20 @@ export function createExplorerNotificationHandler(
             childList.dataset.treeView = "normal";
             rootLi.appendChild(childList);
           }
-          deps.renderEntriesInto(childList, payload.entries);
+          if (!deps.virtualEnabled) deps.renderEntriesInto(childList, payload.entries);
 
           if (deps.runtimeState.getReconnectResyncPending()) {
             deps.runtimeState.setReconnectResyncPending(false);
           }
-        } else {
+        } else if (!deps.virtualEnabled) {
           const dirLi = queryExplorerNormalTreeNode(
             treeElement,
             `li.fe-tree-node[data-kind="dir"][data-rel="${cwd}"]`,
           );
-          if (!dirLi) break;
+          if (!dirLi) {
+            deps.notifyDirListComplete(cwd);
+            break;
+          }
 
           const wasOpen = dirLi.dataset.open === "true";
           let childList = dirLi.querySelector<HTMLUListElement>(
@@ -412,10 +420,11 @@ export function createExplorerNotificationHandler(
         if (nextProjectPath) {
           deps.runtimeState.setProjectPath(nextProjectPath);
         }
+        deps.recordDirectoryListing?.(".", payload.entries ?? payload.nodes ?? [], true);
         deps.renderBranchLabel();
         deps.renderExplorerTree();
         const treeElement = deps.getTreeElement();
-        if (treeElement) {
+        if (treeElement && !deps.virtualEnabled) {
           const rootLi = treeElement.querySelector<HTMLLIElement>(
             "li.fe-tree-node.fe-tree-root",
           );

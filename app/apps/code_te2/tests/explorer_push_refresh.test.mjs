@@ -45,3 +45,29 @@ test('pull and clone preserve their existing refresh behavior', () => {
     assert.equal(h.refreshes.length, 1);
   }
 });
+
+test('directory replies reach the model and resolve waiters without a mounted row', () => {
+  const calls = [];
+  const { handleExplorerNotification } = createExplorerNotificationHandler({
+    getTreeElement: () => ({ querySelector: () => null }),
+    recordDirectoryListing: (path, entries) => calls.push(['listing', path, entries]),
+    notifyDirListComplete: path => calls.push(['complete', path]),
+  });
+  const entries = [{ rel: 'nested/file', kind: 'file' }];
+  handleExplorerNotification('explorer.list.updated', { cwd: 'nested', entries });
+  assert.deepEqual(calls, [['listing', 'nested', entries], ['complete', 'nested']]);
+});
+
+test('virtual directory replies bypass the DOM projection', () => {
+  const calls = [];
+  const { handleExplorerNotification } = createExplorerNotificationHandler({
+    virtualEnabled: true,
+    getTreeElement: () => ({ querySelector: () => assert.fail('virtual reply queried the DOM') }),
+    recordDirectoryListing: path => calls.push(['listing', path]),
+    notifyDirListComplete: path => calls.push(['complete', path]),
+    applyActiveFileMarker() {},
+    nameSearchController: { render() {} },
+  });
+  handleExplorerNotification('explorer.list.updated', { cwd: 'nested', entries: [] });
+  assert.deepEqual(calls, [['listing', 'nested'], ['complete', 'nested']]);
+});

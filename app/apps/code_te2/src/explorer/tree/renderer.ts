@@ -1,6 +1,8 @@
 import { isUnknownArray } from '../../rpc/value-types.ts';
 import type { ExplorerTreeEntry } from './types.ts';
 import { renderExplorerTreeLabel } from './label.ts';
+import { ExplorerViewportModel } from './viewport-model.ts';
+import { getExplorerNormalTreeList } from './view-utils.ts';
 
 interface ExplorerTreeRendererDeps {
   getTreeElement(): HTMLElement | null;
@@ -18,6 +20,10 @@ interface ExplorerTreeRendererDeps {
   ): void;
   applyAggregatedGitStatusFlags(): void;
   applyAggregatedDiagnosticFlags(): void;
+  virtualEnabled?: boolean;
+  applyActiveFileMarker(): void;
+  getOpenDirectories?(): ReadonlySet<string>;
+  stickyEnabled?(): boolean;
 }
 
 export interface ExplorerTreeRenderOptions {
@@ -95,6 +101,137 @@ function applyTreeDepthMetadata(
 }
 
 export function createExplorerTreeRenderer(deps: ExplorerTreeRendererDeps) {
+  type ModelEntry = { path: string; directory: boolean; source?: ExplorerTreeEntry };
+  const makeModel = () => new ExplorerViewportModel<ModelEntry>({ path: '.', directory: true });
+  let model = makeModel();
+  let modelProject: string | null = null;
+  const rowHeight = 42;
+  let boundTree: HTMLElement | null = null;
+  let frame = 0;
+  let mounted: { projection: ReturnType<ExplorerViewportModel<ModelEntry>["project"]>; start: number; end: number } | null = null;
+  let dirtyWindow = true;
+
+  function currentModel(): ExplorerViewportModel<ModelEntry> {
+    const project = deps.getProjectPath();
+    if (modelProject !== project) {
+      modelProject = project;
+      model = makeModel();
+    }
+    return model;
+  }
+
+  function recordDirectoryListing(parent: string, entries: unknown, reset = false): void {
+    if (reset) {
+      model = makeModel();
+      modelProject = deps.getProjectPath();
+    }
+    currentModel().setListing(parent, normalizeEntries(entries).flatMap(source => {
+      const path = getEntryRel(source);
+      return path ? [{ path, directory: getEntryKind(source) === 'dir', source }] : [];
+    }));
+    refreshVirtualTree();
+  }
+
+  function hasExpandedPath(path: string, open: ReadonlySet<string>): boolean {
+    const current = currentModel();
+    current.syncExpanded(open);
+    return current.indexOf(path) !== undefined;
+  }
+
+  function refreshVirtualTree(): void {
+    if (!deps.virtualEnabled) return;
+    dirtyWindow = true;
+    queueVirtualRender();
+  }
+
+  function queueVirtualRender(): void {
+    if (!frame) frame = requestAnimationFrame(() => {
+      frame = 0;
+      renderVirtualWindow();
+    });
+  }
+
+  function renderVirtualWindow(): void {
+    if (!deps.virtualEnabled) return;
+    const tree = deps.getTreeElement();
+    const list = getExplorerNormalTreeList(tree);
+    if (!tree || !list || list.hidden || !tree.clientHeight) return;
+    const current = currentModel();
+    current.syncExpanded(deps.getOpenDirectories?.() ?? new Set());
+    const projection = current.project();
+    const top = tree.scrollTop;
+    const height = tree.clientHeight;
+    // Consume overscan before reconciling. Keep four rows of runway in
+    // either direction, except at either end of the actual listing.
+    if (!dirtyWindow && mounted?.projection === projection
+        && (mounted.start === 0 || top >= mounted.start + 4 * rowHeight)
+        && (mounted.end === projection.length * rowHeight
+            || top + height <= mounted.end - 4 * rowHeight)) return;
+    const slice = current.window(top, height, rowHeight, 12);
+    dirtyWindow = false;
+    mounted = { projection, start: slice.before, end: projection.length * rowHeight - slice.after };
+    list.classList.add('fe-virtual-rows');
+
+    // Keep the ancestor spine so the normal sticky controller, menus and
+    // decoration aggregation see the actual folder hierarchy.
+    type Row = (typeof slice.rows)[number];
+    const groups = new Map<Row, Row[]>();
+    const first = slice.rows[0];
+    if (!first) return;
+    const spine: Row[] = [];
+    for (let parent = first.parent; parent; parent = parent.parent) spine.unshift(parent);
+    for (const row of [...spine, ...slice.rows]) {
+      if (!row.parent) continue;
+      const siblings = groups.get(row.parent);
+      if (siblings) siblings.push(row);
+      else groups.set(row.parent, [row]);
+    }
+    const root = spine[0] ?? first;
+    const containers = new Map<Row, HTMLUListElement>([[root, list]]);
+    const open = deps.getOpenDirectories?.();
+    for (const [parent, target] of containers) {
+      const children = groups.get(parent) ?? [];
+      target.style.height = `${(parent.end - parent.start - 1) * rowHeight}px`;
+      renderEntriesInto(target, children.map(child => child.entry.source), parent.entry.path,
+        { applyAggregatedDecorations: false });
+      children.forEach((child, index) => {
+        const node = target.children.item(index);
+        if (!(node instanceof HTMLLIElement)) return;
+        node.style.top = `${(child.start - parent.start - 1) * rowHeight}px`;
+        node.style.height = `${(child.end - child.start) * rowHeight - 4}px`;
+        if (!child.entry.directory) return;
+        node.dataset.open = String(open?.has(child.entry.path) ?? false);
+        let inner = node.querySelector<HTMLUListElement>(':scope > ul.fe-tree');
+        if (!groups.has(child)) {
+          inner?.remove();
+          return;
+        }
+        if (!inner) {
+          inner = document.createElement('ul');
+          inner.className = 'fe-tree fe-virtual-rows';
+          node.appendChild(inner);
+        }
+        containers.set(child, inner);
+      });
+    }
+    applyAggregatedDecorations();
+    deps.applyActiveFileMarker();
+  }
+
+  function revealVirtualPath(path: string): void {
+    const tree = deps.getTreeElement();
+    const current = currentModel();
+    current.syncExpanded(deps.getOpenDirectories?.() ?? new Set());
+    const index = current.indexOf(path);
+    if (!tree || index === undefined) return;
+    // Commit any newly expanded extent before the scroll offset is clamped.
+    renderVirtualWindow();
+    const top = (index - 1) * rowHeight;
+    if (top < tree.scrollTop || top + rowHeight > tree.scrollTop + tree.clientHeight) {
+      tree.scrollTop = Math.max(0, top - (tree.clientHeight - rowHeight) / 2);
+    }
+    renderVirtualWindow();
+  }
   function applyAggregatedDecorations(): void {
     deps.applyAggregatedGitStatusFlags();
     deps.applyAggregatedDiagnosticFlags();
@@ -155,6 +292,15 @@ export function createExplorerTreeRenderer(deps: ExplorerTreeRendererDeps) {
     rootLi.appendChild(actions);
     rootLi.appendChild(childList);
     treeElement.appendChild(rootLi);
+    if (deps.virtualEnabled) {
+      if (boundTree !== treeElement) {
+        boundTree?.removeEventListener('scroll', queueVirtualRender);
+        boundTree = treeElement;
+        boundTree.addEventListener('scroll', queueVirtualRender, { passive: true });
+        new ResizeObserver(queueVirtualRender).observe(boundTree);
+      }
+      refreshVirtualTree();
+    }
   }
 
   function renderEntriesInto(
@@ -352,6 +498,10 @@ export function createExplorerTreeRenderer(deps: ExplorerTreeRendererDeps) {
   }
 
   return {
+    recordDirectoryListing,
+    hasExpandedPath,
+    refreshVirtualTree,
+    revealVirtualPath,
     renderExplorerTree,
     renderEntriesInto,
     applyAggregatedDecorations,
