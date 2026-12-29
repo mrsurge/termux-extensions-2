@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { ExplorerViewportModel } from '../src/explorer/tree/viewport-model.ts';
+import { ExplorerViewportModel, ViewportDecorations } from '../src/explorer/tree/viewport-model.ts';
 
 const dir = path => ({ path, directory: true });
 const file = path => ({ path, directory: false });
@@ -30,4 +30,35 @@ test('nested sticky scopes push out together before the sibling takes over', () 
   assert.deepEqual(model.sticky(10 * 24, 24).map(x => x.y), [0, 24, 48]);
   assert.deepEqual(model.sticky(102 * 24, 24).map(x => x.y), [0, -24, 0]);
   assert.deepEqual(model.sticky(104 * 24, 24).map(x => x.scope.entry.path), ['.', 'b']);
+});
+
+test('offscreen draft siblings retain ancestors until the final clear', () => {
+  const view = new ViewportDecorations();
+  view.selectProject('/one');
+  const source = { hasDraft: false };
+  for (const files of [['a/b/x', 'a/b/y'], ['a/b/y'], []]) {
+    view.replace('draft', { drafts: Object.fromEntries(files.map(path => [path, { hasDraft: true }])) });
+    for (const path of ['.', 'a', 'a/b']) {
+      assert.equal(view.projectRow(path, source).hasDraft, files.length > 0);
+    }
+    assert.equal(view.projectRow('a/b/x', source).hasDraft, files.includes('a/b/x'));
+    assert.equal(view.projectRow('a/bb', source).hasDraft, false);
+  }
+  assert.equal(view.projectRow('a', { hasDraft: true }).hasDraft, false);
+  assert.deepEqual(source, { hasDraft: false });
+});
+
+test('Git snapshots override stale listings independently of drafts and reset per project', () => {
+  const view = new ViewportDecorations();
+  view.selectProject('/one');
+  const source = { gitFlags: ['added'] };
+  view.replace('git', { nodes: { a: { gitFlags: ['modified'] } }, actualNodes: { a: { gitStatus: 'deleted' } } });
+  view.replace('draft', { drafts: { 'a/x': { hasDraft: true } } });
+  assert.deepEqual(view.projectRow('a', source).gitFlags, ['modified']);
+  assert.equal(view.projectRow('a', source).actualGitStatus, 'deleted');
+  view.replace('git', { nodes: {} });
+  assert.deepEqual(view.projectRow('a', source).gitFlags, []);
+  assert.equal(view.projectRow('a', source).hasDraft, true);
+  view.selectProject('/two');
+  assert.deepEqual(view.projectRow('a', source), source);
 });

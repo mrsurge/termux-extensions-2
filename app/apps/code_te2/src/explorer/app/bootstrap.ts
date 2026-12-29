@@ -865,6 +865,7 @@ const explorerNotificationHandler = createExplorerNotificationHandler({
   initDiffBaseFromBackend,
   renderExplorerTree,
   renderEntriesInto,
+  recordDecorations: explorerTreeRenderer.recordDecorations,
   recordDirectoryListing: explorerTreeRenderer.recordDirectoryListing,
   virtualEnabled: virtualExplorer,
   refreshVirtualTree: explorerTreeRenderer.refreshVirtualTree,

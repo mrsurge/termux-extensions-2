@@ -112,3 +112,63 @@ export class ExplorerViewportModel<T extends ViewportEntry> {
     });
   }
 }
+
+// Directory listings describe structure. Newer decoration snapshots must also
+// reach rows that did not exist in the DOM when the notification arrived.
+import type { ExplorerTreeEntry } from './types.ts';
+import { recordValue, isUnknownArray } from '../../rpc/value-types.ts';
+
+function gitDecoration(value: unknown) {
+  const { gitStatus, gitFlags } = recordValue(value);
+  return {
+    gitStatus: typeof gitStatus === 'string' ? gitStatus : '',
+    gitFlags: isUnknownArray(gitFlags) ? gitFlags.filter((flag): flag is string => typeof flag === 'string' && !!flag) : [],
+  };
+}
+
+export class ViewportDecorations {
+  private project: string | null = null;
+  private drafts?: Set<string>;
+  private git?: { nodes: Record<string, unknown>; actual: Record<string, unknown> };
+
+  selectProject(project: string | null): void {
+    if (this.project === project) return;
+    this.project = project;
+    this.drafts = undefined;
+    this.git = undefined;
+  }
+
+  replace(kind: 'draft' | 'git', payload: unknown): void {
+    const data = recordValue(payload);
+    if (kind === 'git') {
+      const nodes = recordValue(data.nodes);
+      this.git = { nodes, actual: recordValue(data.actualNodes ?? nodes) };
+      return;
+    }
+    const paths = new Set<string>();
+    for (const [path, info] of Object.entries(recordValue(data.drafts))) {
+      if (recordValue(info).hasDraft !== true) continue;
+      paths.add('.');
+      for (let part = path; part && !paths.has(part);) {
+        paths.add(part);
+        const slash = part.lastIndexOf('/');
+        if (slash < 0) break;
+        part = part.slice(0, slash);
+      }
+    }
+    this.drafts = paths;
+  }
+
+  projectRow(path: string, entry: ExplorerTreeEntry): ExplorerTreeEntry {
+    if (!this.git && !this.drafts) return entry;
+    const row = { ...entry };
+    if (this.drafts) row.hasDraft = this.drafts.has(path);
+    if (this.git) {
+      const actual = gitDecoration(this.git.actual[path]);
+      Object.assign(row, gitDecoration(this.git.nodes[path]), {
+        actualGitStatus: actual.gitStatus, actualGitFlags: actual.gitFlags,
+      });
+    }
+    return row;
+  }
+}

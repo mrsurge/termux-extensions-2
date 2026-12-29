@@ -70,6 +70,7 @@ interface ExplorerNotificationHandlerDeps {
   initDiffBaseFromBackend(): Promise<void>;
   renderExplorerTree(): void;
   recordDirectoryListing?(parent: string, entries: unknown, reset?: boolean): void;
+  recordDecorations?(kind: 'draft' | 'git', payload: unknown): void;
   virtualEnabled?: boolean;
   refreshVirtualTree?(): void;
   renderEntriesInto(
@@ -446,12 +447,16 @@ export function createExplorerNotificationHandler(
         break;
       }
       case EXPLORER_RPC_NOTIFICATIONS.decorationsUpdated: {
+        const project = getNonEmptyString(payload.projectPath);
+        if (project && project !== deps.runtimeState.getProjectPath()) break;
+        deps.recordDecorations?.('draft', payload);
         deps.treeDecorations.applyDraftDecorations(payload);
         break;
       }
       case EXPLORER_RPC_NOTIFICATIONS.gitDecorationsUpdated: {
         const project = getNonEmptyString(payload.projectPath);
         if (project && project !== deps.runtimeState.getProjectPath()) break;
+        deps.recordDecorations?.('git', payload);
         deps.treeDecorations.applyGitDecorations(payload);
         break;
       }

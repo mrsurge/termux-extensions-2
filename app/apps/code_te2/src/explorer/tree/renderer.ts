@@ -1,7 +1,7 @@
 import { isUnknownArray } from '../../rpc/value-types.ts';
 import type { ExplorerTreeEntry } from './types.ts';
 import { renderExplorerTreeLabel } from './label.ts';
-import { ExplorerViewportModel } from './viewport-model.ts';
+import { ExplorerViewportModel, ViewportDecorations } from './viewport-model.ts';
 import { getExplorerNormalTreeList } from './view-utils.ts';
 
 interface ExplorerTreeRendererDeps {
@@ -102,6 +102,63 @@ function applyTreeDepthMetadata(
 
 export function createExplorerTreeRenderer(deps: ExplorerTreeRendererDeps) {
   type ModelEntry = { path: string; directory: boolean; source?: ExplorerTreeEntry };
+  function decorateRow(li: HTMLLIElement, kind: string, entry: ExplorerTreeEntry): void {
+    li.dataset.actualGitStatus = entry.actualGitStatus || '';
+    li.dataset.actualGitFlags = (entry.actualGitFlags || []).join(',');
+    li.classList.toggle('fe-actual-git-warning', Boolean(entry.actualGitStatus && entry.actualGitStatus !== 'clean' && entry.actualGitStatus !== 'ignored'));
+    if (typeof entry.gitStatus === 'string' && entry.gitStatus) {
+      li.dataset.gitStatus = entry.gitStatus;
+    } else {
+      delete li.dataset.gitStatus;
+    }
+    const flags = getEntryGitFlags(entry);
+    if (flags.length > 0) {
+      li.dataset.gitFlags = flags.join(',');
+    } else {
+      delete li.dataset.gitFlags;
+    }
+    if (entry.hasDraft) {
+      li.dataset.hasDraft = '1';
+    } else {
+      delete li.dataset.hasDraft;
+    }
+    const classesToRemove: string[] = [];
+    li.classList.forEach((className) => {
+      if (
+        className.startsWith('fe-git-') ||
+        className.startsWith('fe-dir-has-') ||
+        className === 'fe-draft'
+      ) {
+        classesToRemove.push(className);
+      }
+    });
+    classesToRemove.forEach((className) => li.classList.remove(className));
+    if (li.dataset.gitStatus) {
+      li.classList.add(`fe-git-${li.dataset.gitStatus}`);
+    }
+    if (li.dataset.gitFlags) {
+      li.dataset.gitFlags.split(',').forEach((flag) => {
+        if (flag) {
+          li.classList.add(`fe-dir-has-${flag}`);
+        }
+      });
+    }
+    if (li.dataset.hasDraft === '1') {
+      if (kind === 'file') {
+        li.classList.add('fe-draft');
+      } else {
+        li.classList.add('fe-dir-has-draft');
+      }
+    }
+  }
+
+  const decorations = new ViewportDecorations();
+  function recordDecorations(kind: 'draft' | 'git', payload: unknown): void {
+    if (!deps.virtualEnabled) return;
+    decorations.selectProject(deps.getProjectPath());
+    decorations.replace(kind, payload);
+  }
+
   const makeModel = () => new ExplorerViewportModel<ModelEntry>({ path: '.', directory: true });
   let model = makeModel();
   let modelProject: string | null = null;
@@ -187,12 +244,17 @@ export function createExplorerTreeRenderer(deps: ExplorerTreeRendererDeps) {
       else groups.set(row.parent, [row]);
     }
     const root = spine[0] ?? first;
+    decorations.selectProject(deps.getProjectPath());
+    const rootNode = list.parentElement;
+    if (rootNode instanceof HTMLLIElement) {
+      decorateRow(rootNode, 'dir', decorations.projectRow('.', {}));
+    }
     const containers = new Map<Row, HTMLUListElement>([[root, list]]);
     const open = deps.getOpenDirectories?.();
     for (const [parent, target] of containers) {
       const children = groups.get(parent) ?? [];
       target.style.height = `${(parent.end - parent.start - 1) * rowHeight}px`;
-      renderEntriesInto(target, children.map(child => child.entry.source), parent.entry.path,
+      renderEntriesInto(target, children.map(child => decorations.projectRow(child.entry.path, child.entry.source ?? {})), parent.entry.path,
         { applyAggregatedDecorations: false });
       children.forEach((child, index) => {
         const node = target.children.item(index);
@@ -372,58 +434,7 @@ export function createExplorerTreeRenderer(deps: ExplorerTreeRendererDeps) {
       li.dataset.kind = kind;
       li.dataset.name = name;
       applyTreeDepthMetadata(li, kind, childTreeDepth);
-      li.dataset.actualGitStatus = entry.actualGitStatus || '';
-      li.dataset.actualGitFlags = (entry.actualGitFlags || []).join(',');
-      li.classList.toggle('fe-actual-git-warning', Boolean(entry.actualGitStatus && entry.actualGitStatus !== 'clean' && entry.actualGitStatus !== 'ignored'));
-
-      if (typeof entry.gitStatus === 'string' && entry.gitStatus) {
-        li.dataset.gitStatus = entry.gitStatus;
-      } else {
-        delete li.dataset.gitStatus;
-      }
-
-      const flags = getEntryGitFlags(entry);
-      if (flags.length > 0) {
-        li.dataset.gitFlags = flags.join(',');
-      } else {
-        delete li.dataset.gitFlags;
-      }
-
-      if (entry.hasDraft) {
-        li.dataset.hasDraft = '1';
-      } else {
-        delete li.dataset.hasDraft;
-      }
-
-      const classesToRemove: string[] = [];
-      li.classList.forEach((className) => {
-        if (
-          className.startsWith('fe-git-') ||
-          className.startsWith('fe-dir-has-') ||
-          className === 'fe-draft'
-        ) {
-          classesToRemove.push(className);
-        }
-      });
-      classesToRemove.forEach((className) => li.classList.remove(className));
-
-      if (li.dataset.gitStatus) {
-        li.classList.add(`fe-git-${li.dataset.gitStatus}`);
-      }
-      if (li.dataset.gitFlags) {
-        li.dataset.gitFlags.split(',').forEach((flag) => {
-          if (flag) {
-            li.classList.add(`fe-dir-has-${flag}`);
-          }
-        });
-      }
-      if (li.dataset.hasDraft === '1') {
-        if (kind === 'file') {
-          li.classList.add('fe-draft');
-        } else {
-          li.classList.add('fe-dir-has-draft');
-        }
-      }
+      decorateRow(li, kind, entry);
 
       let iconSpan = li.querySelector<HTMLElement>('.fe-entry-icon');
       let textSpan = li.querySelector<HTMLElement>('.fe-tree-text');
@@ -498,6 +509,7 @@ export function createExplorerTreeRenderer(deps: ExplorerTreeRendererDeps) {
   }
 
   return {
+    recordDecorations,
     recordDirectoryListing,
     hasExpandedPath,
     refreshVirtualTree,
