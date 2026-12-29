@@ -88,13 +88,25 @@ export const FILE_TAB_STYLES = `
     opacity: 0.55;
     text-decoration: line-through;
   }
-  .fe-file-tab-icon {
+  .fe-file-tab-icon,
+  .fe-file-tab-icon.codicon[class*='codicon-'] {
+    grid-template: minmax(0, 1fr) / minmax(0, 1fr);
+    display: grid;
+    place-items: center;
     align-self: center;
     justify-self: center;
     width: 16px;
     height: 16px;
     line-height: 16px;
     overflow: hidden;
+  }
+  /* Keep the Seti baseline centered in the tab slot at its existing glyph size. */
+  .fe-file-tab-icon.te-file-language-icon > span[aria-hidden="true"] {
+    display: block !important;
+    font-size: 22px !important;
+    text-align: center;
+    line-height: 16px !important;
+    min-height: 0;
   }
   .fe-file-tab-icon svg {
     display: block;
