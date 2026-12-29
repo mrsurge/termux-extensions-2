@@ -1,3 +1,81 @@
+// Subset of the Seti font from VS Code's theme-seti. Keep this map in
+// sync with seti-subset.woff2. Families outside the subset use the SVG path.
+const SETI_GLYPHS = Object.freeze({
+  "R": 0xE001,
+  "asm": 0xE004,
+  "bsl": 0xE00A,
+  "c": 0xE00C,
+  "c-sharp": 0xE00B,
+  "cake": 0xE00D,
+  "cake_php": 0xE00E,
+  "clojure": 0xE013,
+  "coffee": 0xE016,
+  "coldfusion": 0xE018,
+  "cpp": 0xE01A,
+  "crystal": 0xE01B,
+  "crystal_embedded": 0xE01C,
+  "d": 0xE020,
+  "dart": 0xE021,
+  "ejs": 0xE027,
+  "elixir": 0xE028,
+  "elixir_script": 0xE029,
+  "elm": 0xE02A,
+  "f-sharp": 0xE02E,
+  "go": 0xE039,
+  "go2": 0xE03A,
+  "grails": 0xE03D,
+  "graphql": 0xE03E,
+  "haml": 0xE042,
+  "haskell": 0xE044,
+  "haxe": 0xE045,
+  "html": 0xE048,
+  "html_erb": 0xE049,
+  "jade": 0xE04F,
+  "java": 0xE050,
+  "javascript": 0xE051,
+  "jinja": 0xE053,
+  "julia": 0xE056,
+  "kotlin": 0xE058,
+  "liquid": 0xE05B,
+  "livescript": 0xE05C,
+  "lua": 0xE05E,
+  "mdo": 0xE062,
+  "mustache": 0xE063,
+  "nunjucks": 0xE069,
+  "ocaml": 0xE06A,
+  "odata": 0xE06B,
+  "pddl": 0xE06C,
+  "perl": 0xE06E,
+  "php": 0xE070,
+  "prolog": 0xE077,
+  "pug": 0xE078,
+  "python": 0xE07B,
+  "react": 0xE07D,
+  "reasonml": 0xE07E,
+  "rust": 0xE082,
+  "scala": 0xE086,
+  "slim": 0xE08A,
+  "smarty": 0xE08B,
+  "swift": 0xE092,
+  "twig": 0xE098,
+  "typescript": 0xE099,
+  "vala": 0xE09A,
+  "vue": 0xE09D,
+  "wat": 0xE09F,
+  "xml": 0xE0A5,
+});
+const setiDocuments = new WeakSet();
+
+function ensureSetiFont(doc) {
+  if (setiDocuments.has(doc)) return;
+  const style = doc.createElement('style');
+  style.textContent = `@font-face {
+    font-family: TE2 Seti;
+    src: url("/static/vendor/seti-icons/seti-subset.woff2?v=2") format("woff2");
+  }`;
+  (doc.head || doc.documentElement).appendChild(style);
+  setiDocuments.add(doc);
+}
 // Complete existing Seti filename rules, without its SVG-inventory loader.
 let definitionsPromise;
 const iconRequests = new Map();
@@ -114,6 +192,9 @@ export async function getIcon(fileName) {
     : FILE_TYPE_CODICONS[iconName] || 'file-code';
   const color = 'var(--te-file-icon-color, #8293a8)';
   if (LOGO_FAMILIES.has(iconName) || codicon === 'file-code') {
+    if (Object.hasOwn(SETI_GLYPHS, iconName)) {
+      return { iconName, glyph: SETI_GLYPHS[iconName], color };
+    }
     const svg = await loadFamilySvg(iconName);
     if (svg) return { iconName, svg, color };
   }
@@ -130,6 +211,17 @@ export function renderIcon(element, icon) {
     }
     element.classList.add('codicon', `codicon-${icon.codicon}`);
     element.classList.remove('te-file-language-icon');
+  } else if (icon.glyph && icon.glyph === SETI_GLYPHS[icon.iconName]) {
+    for (const name of [...element.classList]) {
+      if (name === 'codicon' || name.startsWith('codicon-')) element.classList.remove(name);
+    }
+    ensureSetiFont(element.ownerDocument);
+    const glyph = element.ownerDocument.createElement('span');
+    glyph.setAttribute('aria-hidden', 'true');
+    glyph.style.cssText = 'display:flex;width:100%;height:100%;align-items:center;justify-content:center;font:26px/1 "TE2 Seti";white-space:nowrap';
+    glyph.textContent = String.fromCodePoint(icon.glyph);
+    element.replaceChildren(glyph);
+    element.classList.add('te-file-language-icon');
   } else if (icon.svg) {
     // Fixed vendored assets only: mask ignores source colors like ALS does.
     for (const name of [...element.classList]) {

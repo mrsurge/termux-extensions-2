@@ -239,13 +239,6 @@
   padding: 0;
 }
 
-.fe-tree-twisty {
-  display: none; /* Hidden - directories expand/collapse by clicking anywhere on the row */
-  width: 0; /* Takes no space */
-  padding: 0;
-  margin: 0;
-}
-
 .fe-tree-text {
   display: flex;
   align-items: center;
@@ -525,6 +518,13 @@
   height: 15px;
   text-align: center;
   color: var(--muted, #9ca3af);
+}
+
+/* Center the glyphs within the same slot, including Codicon pseudo-elements. */
+.fe-entry-icon.codicon[class*='codicon-'],
+.fe-entry-icon.te-file-language-icon {
+  display: grid;
+  place-items: center;
 }
 
 .fe-entry-icon svg {
@@ -887,7 +887,6 @@
 
 /* --- Mobile Tap Behavior --- */
 .fe-tree li,
-.fe-tree-twisty,
 .fe-card-menu-btn,
 .fe-card-menu .fe-dd-item {
   -webkit-tap-highlight-color: transparent;

@@ -179,6 +179,7 @@ declare global {
 declare module '/static/js/file_icons.js' {
   interface SetiIconPayload {
     svg?: string;
+    glyph?: number;
     color?: string;
     codicon?: string;
   }

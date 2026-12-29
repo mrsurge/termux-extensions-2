@@ -23,8 +23,9 @@ function createProvider(fetchImpl = async url => {
   const name = url.split('/').pop().replace(/\.svg$/, '');
   const svg = LANGUAGE_ICONS[name] || setiSvgs[name];
   return new Response(svg ? (svg.includes('xmlns=') ? svg : svg.replace('<svg ', '<svg xmlns="http://www.w3.org/2000/svg" ')) + '\n' : '', { status: svg ? 200 : 404 });
-}) {
-  return vm.runInNewContext(providerSource + '\n({ getIcon, renderIcon, classifyFileName, FILE_TYPE_CODICONS });', {
+}, useFont = true) {
+  const code = useFont ? providerSource : providerSource.replace("Object.hasOwn(SETI_GLYPHS, iconName)", "false");
+  return vm.runInNewContext(code + '\n({ getIcon, renderIcon, classifyFileName, FILE_TYPE_CODICONS });', {
     fetch: fetchImpl, encodeURIComponent, AbortController, setTimeout, clearTimeout, TextDecoder, Uint8Array,
   });
 }
@@ -235,11 +236,11 @@ test('shared name lookup survives failed SVG loading and preserves exact filenam
 test('shared provider normalizes JavaScript and Python families, preserves layout classes', async () => {
   for (const name of ['main.js', 'main.mjs', 'main.cjs', 'MAIN.JSX']) {
     const icon = await provider.getIcon(name);
-    assert.equal(icon.iconName, 'javascript'); assert.equal(icon.svg.trim(), LANGUAGE_ICONS.javascript);
+    assert.equal(icon.iconName, 'javascript'); assert.ok(Number.isInteger(icon.glyph));
   }
   for (const name of ['main.py', 'main.pyc', 'notebook.ipynb', 'main.pyi', 'module.pyx', 'header.pxd', 'include.pxi']) {
     const icon = await provider.getIcon(name);
-    assert.equal(icon.iconName, 'python'); assert.equal(icon.svg.trim(), LANGUAGE_ICONS.python);
+    assert.equal(icon.iconName, 'python'); assert.ok(Number.isInteger(icon.glyph));
   }
   const win = new Window(); const icon = win.document.createElement('span');
   icon.className = 'history-file-icon codicon codicon-file';
@@ -247,7 +248,8 @@ test('shared provider normalizes JavaScript and Python families, preserves layou
   assert.equal(icon.className, 'history-file-icon te-file-language-icon');
   provider.renderIcon(icon, await provider.getIcon('main.mjs'));
   assert.equal(icon.className, 'history-file-icon te-file-language-icon');
-  assert.match(icon.firstElementChild.style.mask, /data:image\/svg\+xml/);
+  assert.equal(icon.firstElementChild.textContent, String.fromCodePoint((await provider.getIcon("main.mjs")).glyph));
+  assert.equal(win.document.head.querySelectorAll("style").length, 1);
   provider.renderIcon(icon, { codicon: 'folder' });
   assert.equal(icon.className, 'history-file-icon codicon codicon-folder');
   assert.equal(icon.querySelector('svg'), null);
@@ -258,10 +260,8 @@ test('Codicon translation covers every classifier family, including Rust and dir
     ...Object.values(definitions.extensions), ...definitions.partials.map(row => row[1])].map(row => row[0]));
   for (const family of families) assert.ok(Object.hasOwn(provider.FILE_TYPE_CODICONS, family), family);
   assert.equal((await provider.getIcon('main.rs')).iconName, 'rust');
-  assert.equal((await provider.getIcon('main.rs')).svg.trim(), LANGUAGE_ICONS.rust);
-  assert.equal((await provider.getIcon('main.ts')).svg.trim(), LANGUAGE_ICONS.typescript);
-  for (const [name, family] of [['main.c', 'c'], ['main.cpp', 'cpp'], ['main.html', 'html']]) {
-    assert.equal((await provider.getIcon(name)).svg.trim(), setiSvgs[family].replace('<svg ', '<svg xmlns="http://www.w3.org/2000/svg" '));
+  for (const name of ['main.rs', 'main.ts', 'main.c', 'main.cpp', 'main.html']) {
+    assert.ok(Number.isInteger((await provider.getIcon(name)).glyph), name);
   }
   for (const file of ['tree/renderer.ts', 'chrome/sticky-scopes.ts']) {
     const source = await readFile(path.join(root, 'app/apps/code_te2/src/explorer', file), 'utf8');
@@ -285,7 +285,7 @@ test('lazy icon loads coalesce by family, never fetch inventories, and fail to C
     if (url.endsWith('/cpp.svg')) return new Response('not found', { status: 404 });
     if (url.endsWith('/c.svg')) return new Response('x'.repeat(65537));
     return new Response(LANGUAGE_ICONS.javascript);
-  });
+  }, false);
   await api.ensureLoaded?.();
   const icons = await Promise.all(['a.js', 'b.mjs', 'c.cjs'].map(name => api.getIcon(name)));
   assert.ok(icons.every(icon => icon.svg));
