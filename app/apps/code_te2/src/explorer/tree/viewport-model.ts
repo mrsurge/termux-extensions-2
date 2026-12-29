@@ -10,6 +10,8 @@ export interface ViewportRow<T extends ViewportEntry> {
   readonly start: number;
   /** Exclusive end of the expanded subtree. */
   readonly end: number;
+  readonly gapsBefore: number;
+  readonly gapsThroughEnd: number;
 }
 
 export class ExplorerViewportModel<T extends ViewportEntry> {
@@ -19,7 +21,10 @@ export class ExplorerViewportModel<T extends ViewportEntry> {
   private rows: readonly ViewportRow<T>[] | null = null;
   private indices = new Map<string, number>();
 
-  constructor(root: T) {
+  private readonly directoryGap: number;
+
+  constructor(root: T, directoryGap = 0) {
+    this.directoryGap = directoryGap;
     this.root = root;
     this.expanded.add(root.path);
   }
@@ -45,16 +50,19 @@ export class ExplorerViewportModel<T extends ViewportEntry> {
 
   project(): readonly ViewportRow<T>[] {
     if (this.rows !== null) return this.rows;
-    type Draft = Omit<ViewportRow<T>, 'end'> & { end: number };
+    type Draft = Omit<ViewportRow<T>, 'end' | 'gapsThroughEnd'> & { end: number; gapsThroughEnd: number };
     type Task = { entry: T; parent: Draft | null } | { finish: Draft };
     const tasks: Task[] = [{ entry: this.root, parent: null }];
     const rows: Draft[] = [];
     const indices = new Map<string, number>();
+    let closed = 0;
     while (tasks.length) {
       const task = tasks.pop();
       if (task === undefined) break;
       if ('finish' in task) {
         task.finish.end = rows.length;
+        if (task.finish.parent && rows.length > task.finish.start + 1) closed++;
+        task.finish.gapsThroughEnd = closed;
         continue;
       }
       const { entry, parent } = task;
@@ -62,6 +70,7 @@ export class ExplorerViewportModel<T extends ViewportEntry> {
       const row: Draft = {
         entry, parent, depth: parent === null ? 0 : parent.depth + 1,
         start: rows.length, end: rows.length + 1,
+        gapsBefore: closed, gapsThroughEnd: closed,
       };
       indices.set(entry.path, row.start);
       rows.push(row);
@@ -82,32 +91,63 @@ export class ExplorerViewportModel<T extends ViewportEntry> {
     return this.indices.get(path);
   }
 
+  rowTop(row: ViewportRow<T>, rowHeight: number): number {
+    return row.start * rowHeight + row.gapsBefore * this.directoryGap;
+  }
+
+  subtreeEnd(row: ViewportRow<T>, rowHeight: number): number {
+    return row.end * rowHeight + row.gapsThroughEnd * this.directoryGap;
+  }
+
+  extent(rowHeight: number): number {
+    return this.subtreeEnd(this.project()[0], rowHeight);
+  }
+
+  private firstAtOrAfter(top: number, rowHeight: number): number {
+    const rows = this.project();
+    let low = 0;
+    let high = rows.length;
+    while (low < high) {
+      const mid = (low + high) >>> 1;
+      if (this.rowTop(rows[mid], rowHeight) < top) low = mid + 1;
+      else high = mid;
+    }
+    return low;
+  }
+
   window(top: number, viewportHeight: number, rowHeight: number, overscan: number) {
     const rows = this.project();
-    const start = Math.min(rows.length, Math.max(0, Math.floor(top / rowHeight) - overscan));
-    const end = Math.max(start, Math.min(rows.length, Math.ceil((top + viewportHeight) / rowHeight) + overscan));
+    const first = this.firstAtOrAfter(top, rowHeight);
+    const index = first < rows.length && this.rowTop(rows[first], rowHeight) === top ? first : first - 1;
+    const start = Math.max(0, index - overscan);
+    const end = Math.max(start, Math.min(rows.length,
+      this.firstAtOrAfter(top + viewportHeight, rowHeight) + overscan));
+    const extent = this.extent(rowHeight);
     return {
       rows: rows.slice(start, end),
-      before: start * rowHeight,
-      after: (rows.length - end) * rowHeight,
+      before: this.rowTop(rows[start], rowHeight),
+      after: end === rows.length ? 0 : extent - this.rowTop(rows[end], rowHeight),
     };
   }
 
   sticky(top: number, rowHeight: number) {
     const rows = this.project();
     const scopes: ViewportRow<T>[] = [];
-    let row: ViewportRow<T> | null | undefined = rows[Math.floor(top / rowHeight)];
+    const first = this.firstAtOrAfter(top, rowHeight);
+    let row: ViewportRow<T> | null | undefined =
+      first < rows.length && this.rowTop(rows[first], rowHeight) === top
+        ? rows[first] : rows[first - 1];
     while (row != null) {
-      if (row.entry.directory && row.start * rowHeight < top) scopes.push(row);
+      if (row.entry.directory && this.rowTop(row, rowHeight) < top && this.subtreeEnd(row, rowHeight) > top) scopes.push(row);
       row = row.parent;
     }
     scopes.reverse();
     let nearestEnd = Infinity;
     return scopes.map((scope, slot) => {
-      nearestEnd = Math.min(nearestEnd, scope.end);
+      nearestEnd = Math.min(nearestEnd, this.subtreeEnd(scope, rowHeight));
       return {
         scope,
-        y: Math.min(slot * rowHeight, nearestEnd * rowHeight - top - (scopes.length - slot) * rowHeight),
+        y: Math.min(slot * rowHeight, nearestEnd - top - (scopes.length - slot) * rowHeight),
       };
     });
   }

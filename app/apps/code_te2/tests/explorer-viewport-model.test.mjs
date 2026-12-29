@@ -62,3 +62,22 @@ test('Git snapshots override stale listings independently of drafts and reset pe
   view.selectProject('/two');
   assert.deepEqual(view.projectRow('a', source), source);
 });
+
+test('nested open folders reserve closing gaps without changing row heights', () => {
+  const model = new ExplorerViewportModel(dir('.'), 10);
+  model.setListing('.', [dir('a'), file('z')]);
+  model.setListing('a', [dir('a/b')]);
+  model.setListing('a/b', [file('a/b/x')]);
+  model.syncExpanded(new Set(['a', 'a/b']));
+  const [, a, b, x, z] = model.project();
+  assert.equal(model.rowTop(x, 42), 126);
+  assert.equal(model.subtreeEnd(x, 42), 168);
+  assert.equal(model.subtreeEnd(b, 42), 178);
+  assert.equal(model.subtreeEnd(a, 42), 188);
+  assert.equal(model.rowTop(z, 42), 188);
+  assert.equal(model.extent(42), 230);
+  assert.deepEqual(model.window(179, 25, 42, 0).rows.map(row => row.entry.path), ['a/b/x', 'z']);
+  assert.deepEqual(model.sticky(179, 42).map(row => row.scope.entry.path), ['.', 'a']);
+  model.setExpanded('a', false);
+  assert.equal(model.extent(42), 126);
+});

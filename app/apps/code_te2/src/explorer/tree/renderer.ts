@@ -159,7 +159,7 @@ export function createExplorerTreeRenderer(deps: ExplorerTreeRendererDeps) {
     decorations.replace(kind, payload);
   }
 
-  const makeModel = () => new ExplorerViewportModel<ModelEntry>({ path: '.', directory: true });
+  const makeModel = () => new ExplorerViewportModel<ModelEntry>({ path: '.', directory: true }, 10);
   let model = makeModel();
   let modelProject: string | null = null;
   const rowHeight = 42;
@@ -222,11 +222,11 @@ export function createExplorerTreeRenderer(deps: ExplorerTreeRendererDeps) {
     // either direction, except at either end of the actual listing.
     if (!dirtyWindow && mounted?.projection === projection
         && (mounted.start === 0 || top >= mounted.start + 4 * rowHeight)
-        && (mounted.end === projection.length * rowHeight
+        && (mounted.end === current.extent(rowHeight)
             || top + height <= mounted.end - 4 * rowHeight)) return;
     const slice = current.window(top, height, rowHeight, 12);
     dirtyWindow = false;
-    mounted = { projection, start: slice.before, end: projection.length * rowHeight - slice.after };
+    mounted = { projection, start: slice.before, end: current.extent(rowHeight) - slice.after };
     list.classList.add('fe-virtual-rows');
 
     // Keep the ancestor spine so the normal sticky controller, menus and
@@ -253,14 +253,14 @@ export function createExplorerTreeRenderer(deps: ExplorerTreeRendererDeps) {
     const open = deps.getOpenDirectories?.();
     for (const [parent, target] of containers) {
       const children = groups.get(parent) ?? [];
-      target.style.height = `${(parent.end - parent.start - 1) * rowHeight}px`;
+      target.style.height = `${current.subtreeEnd(parent, rowHeight) - current.rowTop(parent, rowHeight) - rowHeight}px`;
       renderEntriesInto(target, children.map(child => decorations.projectRow(child.entry.path, child.entry.source ?? {})), parent.entry.path,
         { applyAggregatedDecorations: false });
       children.forEach((child, index) => {
         const node = target.children.item(index);
         if (!(node instanceof HTMLLIElement)) return;
-        node.style.top = `${(child.start - parent.start - 1) * rowHeight}px`;
-        node.style.height = `${(child.end - child.start) * rowHeight - 4}px`;
+        node.style.top = `${current.rowTop(child, rowHeight) - current.rowTop(parent, rowHeight) - rowHeight}px`;
+        node.style.height = `${current.subtreeEnd(child, rowHeight) - current.rowTop(child, rowHeight) - 4}px`;
         if (!child.entry.directory) return;
         node.dataset.open = String(open?.has(child.entry.path) ?? false);
         let inner = node.querySelector<HTMLUListElement>(':scope > ul.fe-tree');
@@ -288,7 +288,7 @@ export function createExplorerTreeRenderer(deps: ExplorerTreeRendererDeps) {
     if (!tree || index === undefined) return;
     // Commit any newly expanded extent before the scroll offset is clamped.
     renderVirtualWindow();
-    const top = (index - 1) * rowHeight;
+    const top = current.rowTop(current.project()[index], rowHeight) - rowHeight;
     if (top < tree.scrollTop || top + rowHeight > tree.scrollTop + tree.clientHeight) {
       tree.scrollTop = Math.max(0, top - (tree.clientHeight - rowHeight) / 2);
     }
