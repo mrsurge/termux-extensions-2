@@ -125,6 +125,7 @@ export interface JsonTextmateFieldOptions {
   rows?: number;
   placeholder?: string;
   className?: string;
+  deferUntilVisible?: boolean;
   validateJson?: boolean;
   onChange?: (raw: string) => void;
   onJsonChange?: (value: JsonTextmateValue) => void;
@@ -668,6 +669,7 @@ export function createJsonTextmateField(
   let currentValue = coerceEditorText(options.value);
   let view: Cm6EditorView | null = null;
   let destroyed = false;
+  let cancelVisibilityWait: (() => void) | undefined;
   let suppressChange = false;
   const lifecycleWindow = window;
 
@@ -724,7 +726,31 @@ export function createJsonTextmateField(
   // Lazy-load the editor system only when a JSON modal field actually mounts.
   void (async () => {
     try {
-      const hasStableRect = await waitForStableEditorRect(host, () => destroyed);
+      // Settings panes can stay mounted but hidden for the entire session.
+      // Keep the textarea live while waiting for a measurable editor host.
+      const hasStableRect = options.deferUntilVisible && typeof ResizeObserver === "function"
+        ? await new Promise<boolean>((resolve) => {
+            let frame: number | undefined;
+            const finish = (ready: boolean) => {
+              observer.disconnect();
+              if (frame !== undefined) lifecycleWindow.cancelAnimationFrame(frame);
+              cancelVisibilityWait = undefined;
+              resolve(ready);
+            };
+            const observer = new ResizeObserver(([entry]) => {
+              if (!entry || entry.contentRect.width <= 0 || entry.contentRect.height <= 0 ||
+                  frame !== undefined) return;
+              frame = lifecycleWindow.requestAnimationFrame(() => {
+                frame = undefined;
+                if (destroyed || !host.isConnected) return;
+                const rect = host.getBoundingClientRect();
+                if (rect.width > 0 && rect.height > 0) finish(true);
+              });
+            });
+            cancelVisibilityWait = () => finish(false);
+            observer.observe(host);
+          })
+        : await waitForStableEditorRect(host, () => destroyed);
       if (!hasStableRect) return;
       const [CM, tm] = await Promise.all([loadCm6(), loadTextmate()]);
       if (destroyed) return;
@@ -828,6 +854,7 @@ export function createJsonTextmateField(
     },
     destroy() {
       destroyed = true;
+      cancelVisibilityWait?.();
       lifecycleWindow.removeEventListener(
         MODAL_REPARENT_EVENT,
         handleModalReparent,

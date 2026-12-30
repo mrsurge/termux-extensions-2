@@ -24,6 +24,7 @@ function createRawSettingsJsonField(
     placeholder: textarea.placeholder,
     validateJson: true,
     className: "settings-raw-json-field",
+    deferUntilVisible: true,
     onChange(raw) {
       textarea.value = raw;
     },
