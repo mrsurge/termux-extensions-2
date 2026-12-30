@@ -63,7 +63,7 @@ export class Projection {
     const {coreService, coreMouseService} = term._core;
     const dec = coreService.decPrivateModes;
     const metadata = {
-      x: buffer.cursorX, y: buffer.cursorY, alt, offset: this.offset,
+      x: buffer.cursorX, y: buffer.cursorY, alt, offset: this.offset, top,
       hidden: coreService.isCursorHidden || this.offset > 0,
       mouse: coreMouseService.activeProtocol, encoding: coreMouseService.activeEncoding,
       modes: [dec.applicationCursorKeys, dec.applicationKeypad, dec.bracketedPasteMode, dec.sendFocus]

@@ -161,6 +161,7 @@ interface CellFrame {
   alt: boolean;
   hidden: boolean;
   offset: number;
+  top?: number;
   modes: boolean[];
   mouse: string;
   encoding: string;
@@ -174,6 +175,7 @@ function isCellFrame(value: unknown): value is CellFrame {
   const {rows, cols} = value;
   return nat(rows) && rows > 0 && rows <= 4096 && nat(cols) && cols > 0 && cols <= 4096
     && nat(value.sequence) && nat(value.base) && nat(value.x) && nat(value.y) && nat(value.offset)
+    && (value.top === undefined || nat(value.top))
     && typeof value.alt === 'boolean' && typeof value.hidden === 'boolean' && typeof value.full === 'boolean'
     && typeof value.mouse === 'string' && typeof value.encoding === 'string'
     && Array.isArray(value.modes) && value.modes.length === 4 && value.modes.every((v: unknown) => typeof v === 'boolean')
@@ -1397,6 +1399,8 @@ export default function initTerminalApp(root: HTMLElement, api: AppApi, host: Ho
   let brokerOwnsCursorReports = false;
 
   let projection: CellFrame | undefined;
+  let projectedSelection: { start: number; end: number } | undefined;
+  let remappingSelection = false;
   let transportLogged = false;
   function logTerminalTransport(frameType: 'cells' | 'checkpoint'): void {
     if (transportLogged) return;
@@ -1411,8 +1415,29 @@ export default function initTerminalApp(root: HTMLElement, api: AppApi, host: Ho
         return;
       }
       if (state.term.options.scrollback !== 0) state.term.options.scrollback = 0;
-      state.term.applyProjection(frame);
+      const previous = projection;
+      const terminal = state.term;
+      const shift = previous ? (previous.top ?? -previous.offset) - (frame.top ?? -frame.offset) : 0;
+      if (frame.full || previous?.cols !== frame.cols || previous?.alt !== frame.alt) {
+        projectedSelection = undefined;
+        terminal.clearSelection?.();
+      }
+      terminal.applyProjection(frame);
       projection = frame;
+      if (terminal.element) terminal.element.dataset.te2ProjectedHistory = String(!frame.alt && frame.mouse === 'NONE');
+      if (shift && projectedSelection) {
+        projectedSelection.start += shift * frame.cols;
+        projectedSelection.end += shift * frame.cols;
+        const start = Math.max(0, projectedSelection.start);
+        const end = Math.min(frame.rows * frame.cols, projectedSelection.end);
+        remappingSelection = true;
+        try {
+          if (end > start) terminal.select?.(start % frame.cols, Math.floor(start / frame.cols), end - start);
+          else terminal.clearSelection?.();
+        } finally {
+          remappingSelection = false;
+        }
+      }
       logTerminalTransport('cells');
       if (!state.checkpointReady) {
         state.checkpointReady = true;
@@ -1429,6 +1454,7 @@ export default function initTerminalApp(root: HTMLElement, api: AppApi, host: Ho
       brokerOwnsCursorReports = frame.broker_cpr === true;
       state.lastSeqApplied = frame.sequence;
       projection = undefined;
+      if (state.term.element) delete state.term.element.dataset.te2ProjectedHistory;
       state.term.options.scrollback = frame.scrollback;
       state.term.reset();
       if (state.term.cols !== frame.cols || state.term.rows !== frame.rows) {
@@ -1754,19 +1780,33 @@ export default function initTerminalApp(root: HTMLElement, api: AppApi, host: Ho
     const disposeMenu = bindTerminalContextMenu(ui.termContainer, term, message => setStatus(message));
     // Projected history lives on the broker. Leave mouse-reporting TUIs in
     // control of their wheel events and intercept normal scrollback only.
+    let remainder = 0;
+    const canScrollProjection = () => projection && !projection.alt && projection.mouse === 'NONE';
+    const selectionBinding = term.onSelectionChange?.(() => {
+      if (remappingSelection) return;
+      const selection = projection && term.getSelectionPosition?.();
+      projectedSelection = selection ? {
+        start: selection.start.y * term.cols + selection.start.x,
+        end: selection.end.y * term.cols + selection.end.x,
+      } : undefined;
+    });
     const wheel = (event: WheelEvent) => {
-      if (!projection || projection.alt || projection.mouse !== 'NONE' || !event.deltaY || event.ctrlKey) return;
+      if (!canScrollProjection() || !event.deltaY || event.ctrlKey) return;
       event.preventDefault();
       event.stopImmediatePropagation();
+      const height = term.element?.querySelector('.xterm-screen')?.getBoundingClientRect().height ?? 0;
       const unit = event.deltaMode === WheelEvent.DOM_DELTA_PAGE ? term.rows :
-        event.deltaMode === WheelEvent.DOM_DELTA_LINE ? 1 : 1 / 16;
-      sendMessage({type: 'viewport', delta: -Math.sign(event.deltaY) * Math.ceil(Math.abs(event.deltaY) * unit)});
+        event.deltaMode === WheelEvent.DOM_DELTA_LINE ? 1 : height > 0 ? term.rows / height : 0;
+      remainder -= event.deltaY * unit;
+      const delta = Math.trunc(remainder);
+      remainder -= delta;
+      if (delta) sendMessage({type: 'viewport', delta});
     };
     ui.termContainer.addEventListener('wheel', wheel, {capture: true, passive: false});
     const cursorBinding = bindTerminalCursor(ui.termContainer, term);
     state.touchSelection = {
       cancelGesture() { touchSelection?.cancelGesture?.(); },
-      dispose() { ui.termContainer.removeEventListener('wheel', wheel, true); cursorBinding.dispose(); disposeMenu(); touchSelection?.dispose(); },
+      dispose() { ui.termContainer.removeEventListener('wheel', wheel, true); selectionBinding?.dispose(); cursorBinding.dispose(); disposeMenu(); touchSelection?.dispose(); },
     };
     await bindVendoredCtrlHandler(term);
     installVendoredCtrlFocusBinding(term);

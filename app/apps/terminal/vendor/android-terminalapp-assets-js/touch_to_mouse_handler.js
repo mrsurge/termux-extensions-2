@@ -108,7 +108,8 @@ function beginFling(state) {
     motion.velocity *= decay;
     motion.previous = time;
     const buffer = current.buffer;
-    if ((!current.mouse || current.mouse === 'none') && buffer?.type === 'normal' && Number.isFinite(buffer.baseY)
+    if (attachment.terminal.element?.dataset.te2ProjectedHistory !== 'true'
+      && (!current.mouse || current.mouse === 'none') && buffer?.type === 'normal' && Number.isFinite(buffer.baseY)
       && ((motion.pending < 0 && buffer.viewportY <= 0) || (motion.pending > 0 && buffer.viewportY >= buffer.baseY))) {
       stopFling(); return;
     }
