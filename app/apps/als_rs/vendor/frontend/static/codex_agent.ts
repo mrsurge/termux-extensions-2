@@ -1,4 +1,5 @@
 import './js/codex_agent/vendor_runtime.ts';
+import { attachHtmlPreviews } from './js/codex_agent/html_preview.ts';
 import {
   createStreamingParser,
   attachAssistantDownloads,
@@ -1773,6 +1774,7 @@ document.addEventListener('DOMContentLoaded', () => {
   }
 
   function finalizeMessageCard(row: HTMLElement, text: string): void {
+    if (row.dataset.messageRole === 'assistant') attachHtmlPreviews(row);
     if (row.dataset.messageRole === 'assistant' && row.querySelector('pre > code.language-mermaid')) {
       void import('./js/codex_agent/mermaid_preview.ts').then(({ attachMermaidPreviews }) => attachMermaidPreviews(row));
     }

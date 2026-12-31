@@ -23,20 +23,20 @@
       "sha256": "f3c7c0370e645063082d50ef820e0ab492b7f491d50b433c1f688ddb4f53c2dd"
     },
     "codex_agent.css": {
-      "bytes": 81558,
-      "sha256": "276024b6cd6d65119b9dfa13341f1acbae9e945d1e0beeec1ecf9c75331c5320"
+      "bytes": 82620,
+      "sha256": "76f53969bdfc477d52b71c1d521bedcbc2461f7b41b50c987ce18f31748e4d74"
     },
     "codex_agent.ts": {
-      "bytes": 104971,
-      "sha256": "4216ea2031849eafc11b82e3ee99e4a62a6ab3d3c27445eeeade0b8909745d29"
+      "bytes": 105116,
+      "sha256": "f6b00a3fc95861ce256a2be5961e5e4331812fa27e551ce189be85ae5fac06bd"
     },
     "codexas-icon.svg": {
       "bytes": 378,
       "sha256": "c2e2f0a663f1db4ebecc728f55651fa8d55617769d0624809647761d0a14aa1c"
     },
     "dist/codex_agent.js": {
-      "bytes": 925623,
-      "sha256": "599768b37fa9d50ede12296205cd1e3a877a6254e2be6f4b3ee4e7000f55360d"
+      "bytes": 928268,
+      "sha256": "b3c4b5d61b309b2f39bc60110a900629d0af3da597ef19694100424dd3715ed7"
     },
     "dist/mermaid_preview.js": {
       "bytes": 3603204,
@@ -122,6 +122,10 @@
       "bytes": 11642,
       "sha256": "89bac98b8a691e2bfdea2010b80b3a44c90d12ce63a35ca400462074e347f3d6"
     },
+    "js/codex_agent/html_preview.ts": {
+      "bytes": 4071,
+      "sha256": "ebaf1293c389ef7e5362ba6d5cbd1fd2922111825a301d1653a5e570cecddc82"
+    },
     "js/codex_agent/layout/viewport.ts": {
       "bytes": 3022,
       "sha256": "a114007cf3011decca85445a67de4850bd440decd38f479324db627b73df9e5f"
@@ -131,8 +135,8 @@
       "sha256": "43bfc5fb5e3f1e39e1065fe705d6a139a21cd1040e5d05133c9c9c7b6a65fb88"
     },
     "js/codex_agent/markdown.ts": {
-      "bytes": 21846,
-      "sha256": "b47109cbe13c0ab15b8ebd659d56055c1981b8ada8230f3647cc06bcc44fb471"
+      "bytes": 22322,
+      "sha256": "9b8fca160d0b64872690af520d54e06446c1c5dca017fc5c744d9674f4c81502"
     },
     "js/codex_agent/mermaid_preview.ts": {
       "bytes": 5802,
@@ -651,7 +655,7 @@
     ]
   },
   "schema": 1,
-  "source_commit": "0938133c8277d8dc9de377281ebc83b106aa04b0",
+  "source_commit": "3cf9d8c57ed7a3480c3f92c2bf7c6e91162ddc8b",
   "source_files": {
     "app.js": {
       "bytes": 4021,
@@ -666,20 +670,20 @@
       "sha256": "f3c7c0370e645063082d50ef820e0ab492b7f491d50b433c1f688ddb4f53c2dd"
     },
     "codex_agent.css": {
-      "bytes": 81558,
-      "sha256": "276024b6cd6d65119b9dfa13341f1acbae9e945d1e0beeec1ecf9c75331c5320"
+      "bytes": 82620,
+      "sha256": "76f53969bdfc477d52b71c1d521bedcbc2461f7b41b50c987ce18f31748e4d74"
     },
     "codex_agent.ts": {
-      "bytes": 104971,
-      "sha256": "4216ea2031849eafc11b82e3ee99e4a62a6ab3d3c27445eeeade0b8909745d29"
+      "bytes": 105116,
+      "sha256": "f6b00a3fc95861ce256a2be5961e5e4331812fa27e551ce189be85ae5fac06bd"
     },
     "codexas-icon.svg": {
       "bytes": 378,
       "sha256": "c2e2f0a663f1db4ebecc728f55651fa8d55617769d0624809647761d0a14aa1c"
     },
     "dist/codex_agent.js": {
-      "bytes": 925539,
-      "sha256": "1f232c982f0c65accdaa52b19a1ffc6bb16b4343f130b92284e776e8d111087d"
+      "bytes": 928184,
+      "sha256": "20b67f1cf83c453c99083a6831f684425f862603d490b5e9334eb25bd8e6b503"
     },
     "dist/mermaid_preview.js": {
       "bytes": 3603204,
@@ -765,6 +769,10 @@
       "bytes": 11642,
       "sha256": "89bac98b8a691e2bfdea2010b80b3a44c90d12ce63a35ca400462074e347f3d6"
     },
+    "js/codex_agent/html_preview.ts": {
+      "bytes": 4071,
+      "sha256": "ebaf1293c389ef7e5362ba6d5cbd1fd2922111825a301d1653a5e570cecddc82"
+    },
     "js/codex_agent/layout/viewport.ts": {
       "bytes": 3022,
       "sha256": "a114007cf3011decca85445a67de4850bd440decd38f479324db627b73df9e5f"
@@ -774,8 +782,8 @@
       "sha256": "43bfc5fb5e3f1e39e1065fe705d6a139a21cd1040e5d05133c9c9c7b6a65fb88"
     },
     "js/codex_agent/markdown.ts": {
-      "bytes": 21846,
-      "sha256": "b47109cbe13c0ab15b8ebd659d56055c1981b8ada8230f3647cc06bcc44fb471"
+      "bytes": 22322,
+      "sha256": "9b8fca160d0b64872690af520d54e06446c1c5dca017fc5c744d9674f4c81502"
     },
     "js/codex_agent/mermaid_preview.ts": {
       "bytes": 5802,
@@ -1272,7 +1280,7 @@
   },
   "source_repository": "https://github.com/mrsurge/agent_log_server",
   "source_static_path": "rust/crates/als-server/src/static",
-  "source_tree_sha256": "857d9cc9f3ae26033a7907188249188c93b9b2a792e0124e89e376e838e5293a",
-  "tree_sha256": "6696ef393d83d7be9160d525d45892ecb660d150bcd18363aba6ce4c8600bcad",
+  "source_tree_sha256": "053ae89a6fc8ce3eca52c8e9a8c7b9e70ad5eab350910beaa19559baaadc040d",
+  "tree_sha256": "ee97f21df6390a58dcacec88f6c457a8d3423190ea739068851a1717fa06c719",
   "version": "0.2.140"
 }

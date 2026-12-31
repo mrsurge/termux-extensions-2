@@ -4242,3 +4242,33 @@ body .tribute-container .tribute-file {
   gap: 0.45rem;
   align-items: center;
 }
+.als-html-preview {
+  margin-block: .5rem;
+  border: 1px solid var(--border);
+  border-radius: 9px;
+  overflow: hidden;
+}
+.als-html-preview-toolbar {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 6px 8px;
+  border-bottom: 1px solid var(--border);
+}
+.als-html-preview-toolbar button {
+  min-height: 36px;
+  padding: 0 9px;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+.als-html-preview-toolbar button:hover:not(:disabled),
+.als-html-preview-toolbar button[aria-pressed="true"] { background: #80808026; }
+.als-html-preview-toolbar button:focus-visible { outline: 2px solid #79c0ff; outline-offset: 1px; }
+.als-html-preview-toolbar button:disabled { opacity: .45; cursor: default; }
+.als-html-preview-toolbar .als-html-preview-play { margin-inline-end: auto; border-color: var(--border); }
+.als-html-preview:not([data-running]) .als-html-preview-play { background: #1c334b; color: #c5e3ff; }
+.als-html-preview iframe[hidden] { display: none !important; }

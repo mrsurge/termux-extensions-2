@@ -382,8 +382,18 @@ function normalizeFenceLanguage(lang: unknown): string {
 function renderHighlightedFenceHtml(source: unknown, lang: unknown): string {
   const normalizedSource = source == null ? '' : String(source);
   const requestedLang = normalizeFenceLanguage(lang);
-  if (requestedLang === 'mermaid') {
-    return `<pre><code class="language-mermaid">${escapeHtmlText(normalizedSource)}</code></pre>`;
+  if (requestedLang === 'mermaid' || requestedLang === 'html-preview') {
+    let highlighted = escapeHtmlText(normalizedSource);
+    if (typeof hljs !== 'undefined') {
+      try {
+        highlighted = requestedLang === 'html-preview' && hljs.getLanguage('xml')
+          ? hljs.highlight(normalizedSource, { language: 'xml', ignoreIllegals: true }).value
+          : hljs.highlightAuto(normalizedSource).value;
+      } catch {
+        // The preview still needs the original source if highlighting fails.
+      }
+    }
+    return `<pre><code class="hljs language-${requestedLang}">${highlighted}</code></pre>`;
   }
   if (typeof hljs === 'undefined') {
     const languageClass = requestedLang ? ` language-${requestedLang}` : '';
