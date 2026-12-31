@@ -977,6 +977,7 @@ export function startWorkingEditorRuntime(options: WorkingEditorBootOptions): Wo
   });
 
   var textmateRuntime = acquireEditorTextmateRuntime({
+    isEditorRpcConnected: () => editorRpcTransport.isConnected(),
     onSnippetSyntaxChanged: function () {
       refreshSnippetSyntax();
     },

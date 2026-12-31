@@ -1395,6 +1395,46 @@ test('TextMate catalog and factory initialization are shared across concurrent c
   assert.equal(wasmFetches, 1);
 });
 
+test('shared TextMate dispatches through a connected editor regardless of mount order', async t => {
+  const { acquireEditorTextmateRuntime } = await importTypeScript('monaco_editor/editor_textmate_runtime.ts');
+  for (const firstReady of [false, true]) {
+    const win = { location: { search: '' } };
+    const ready = [firstReady, !firstReady], calls = [];
+    const leases = ready.map((_, i) => acquireEditorTextmateRuntime({
+      getWindow: () => win, buildUiUrl: value => value, normalizeLanguage: String,
+      isEditorRpcConnected: () => ready[i],
+      editorRpcCall: async method => {
+        calls.push([i, method]);
+        assert.equal(ready[i], true);
+        return { revision: 'r', grammars: [], languages: [] };
+      },
+    }));
+    try {
+      const first = firstReady ? 0 : 1;
+      await Promise.all(leases.map(lease => lease.refreshVscodeGrammarIndex()));
+      assert.deepEqual(calls, [[first, 'editor.textmate.catalog.get']]);
+      ready[first] = false;
+      ready[1 - first] = true;
+      await leases[first].refreshVscodeGrammarIndex();
+      assert.deepEqual(calls.at(-1), [1 - first, 'editor.textmate.catalog.get']);
+      leases[1 - first].dispose();
+      // Node includes the entire bundled module URL in the expected error stack.
+      const warning = t.mock.method(console, 'warn', () => {});
+      try {
+        await assert.rejects(leases[first].refreshVscodeGrammarIndex(), /socket not connected/);
+      } finally {
+        warning.mock.restore();
+      }
+      assert.equal(calls.length, 2);
+      ready[first] = true;
+      await leases[first].refreshVscodeGrammarIndex();
+      assert.equal(calls.length, 3);
+    } finally {
+      for (const lease of leases) lease.dispose();
+    }
+  }
+});
+
 test('TextMate leases share providers, hand off transport, and release only on last owner', async () => {
   const { acquireEditorTextmateRuntime } = await importTypeScript('monaco_editor/editor_textmate_runtime.ts');
   const wasm = fs.readFileSync(path.join(appRoot, 'monaco_editor/textmate/onig.wasm'));
