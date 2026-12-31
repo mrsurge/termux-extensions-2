@@ -67,14 +67,19 @@ export function attachHtmlPreviews(row: HTMLElement): void {
       } else if (document.fullscreenElement === card) {
         void document.exitFullscreen().catch(() => {});
       } else {
+        setSourceVisible(false);
         const fallback = () => {
           if (!frame || !card.isConnected) return;
           card.style.cssText = 'position:fixed;inset:0;z-index:2147483647;background:#161b22;overflow:auto';
           frame.style.height = 'calc(100dvh - 4rem)';
           expand.textContent = 'Collapse';
         };
-        if (card.requestFullscreen) void card.requestFullscreen().catch(fallback);
-        else fallback();
+        const embeddedDesktop = window.parent !== window && !/Android/i.test(navigator.userAgent);
+        if (embeddedDesktop || !document.fullscreenEnabled || !card.requestFullscreen) {
+          fallback();
+        } else {
+          void card.requestFullscreen().catch(fallback);
+        }
       }
     });
     card.addEventListener('fullscreenchange', () => {

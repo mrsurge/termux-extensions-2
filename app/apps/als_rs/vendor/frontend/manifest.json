@@ -35,8 +35,8 @@
       "sha256": "c2e2f0a663f1db4ebecc728f55651fa8d55617769d0624809647761d0a14aa1c"
     },
     "dist/codex_agent.js": {
-      "bytes": 928268,
-      "sha256": "b3c4b5d61b309b2f39bc60110a900629d0af3da597ef19694100424dd3715ed7"
+      "bytes": 928367,
+      "sha256": "fc29016ecbe48a4a49b894c7f24bd260e875a5832a9724b93c8b70022be5a70b"
     },
     "dist/mermaid_preview.js": {
       "bytes": 3603204,
@@ -123,8 +123,8 @@
       "sha256": "89bac98b8a691e2bfdea2010b80b3a44c90d12ce63a35ca400462074e347f3d6"
     },
     "js/codex_agent/html_preview.ts": {
-      "bytes": 4071,
-      "sha256": "ebaf1293c389ef7e5362ba6d5cbd1fd2922111825a301d1653a5e570cecddc82"
+      "bytes": 4290,
+      "sha256": "42abc468d7c6622c9aa777d02f5a9e0465709ca03312acc9db02bcdc95164e44"
     },
     "js/codex_agent/layout/viewport.ts": {
       "bytes": 3022,
@@ -655,7 +655,7 @@
     ]
   },
   "schema": 1,
-  "source_commit": "3cf9d8c57ed7a3480c3f92c2bf7c6e91162ddc8b",
+  "source_commit": "e5446dd73d04560c2335d7359fc0d6812e49fd8e",
   "source_files": {
     "app.js": {
       "bytes": 4021,
@@ -682,8 +682,8 @@
       "sha256": "c2e2f0a663f1db4ebecc728f55651fa8d55617769d0624809647761d0a14aa1c"
     },
     "dist/codex_agent.js": {
-      "bytes": 928184,
-      "sha256": "20b67f1cf83c453c99083a6831f684425f862603d490b5e9334eb25bd8e6b503"
+      "bytes": 928283,
+      "sha256": "339d2cceaaa72b468665f5b07dea6e50c0c666eb24dae8f00cf9ec3287158003"
     },
     "dist/mermaid_preview.js": {
       "bytes": 3603204,
@@ -770,8 +770,8 @@
       "sha256": "89bac98b8a691e2bfdea2010b80b3a44c90d12ce63a35ca400462074e347f3d6"
     },
     "js/codex_agent/html_preview.ts": {
-      "bytes": 4071,
-      "sha256": "ebaf1293c389ef7e5362ba6d5cbd1fd2922111825a301d1653a5e570cecddc82"
+      "bytes": 4290,
+      "sha256": "42abc468d7c6622c9aa777d02f5a9e0465709ca03312acc9db02bcdc95164e44"
     },
     "js/codex_agent/layout/viewport.ts": {
       "bytes": 3022,
@@ -1280,7 +1280,7 @@
   },
   "source_repository": "https://github.com/mrsurge/agent_log_server",
   "source_static_path": "rust/crates/als-server/src/static",
-  "source_tree_sha256": "053ae89a6fc8ce3eca52c8e9a8c7b9e70ad5eab350910beaa19559baaadc040d",
-  "tree_sha256": "ee97f21df6390a58dcacec88f6c457a8d3423190ea739068851a1717fa06c719",
+  "source_tree_sha256": "5102cb84ca84b9e8256cfe0f713efcb2517f329bc83745e316bccf0b97bf0249",
+  "tree_sha256": "b9d4e7bae2e272e5d85f919d4ea3affd6f40384a059e88bb22de7c4cbf41a6bb",
   "version": "0.2.140"
 }
