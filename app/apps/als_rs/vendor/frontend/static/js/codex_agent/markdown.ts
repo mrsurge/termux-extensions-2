@@ -219,6 +219,60 @@ function isLikelyFilePath(rawHref: string): boolean {
   return true;
 }
 
+export function attachAssistantDownloads(row: HTMLElement, issue: (path: string) => Promise<string>): void {
+  if (row.dataset.messageRole !== 'assistant') return;
+  for (const anchor of Array.from(row.querySelectorAll<HTMLAnchorElement>('.message-body .markdown-body a[href]'))) {
+    const href = anchor.getAttribute('href') || '';
+    if (anchor.dataset.downloadBound || !/^(?:file:\/\/)?\/(?!\/)/.test(href) || /[?#]/.test(href)) continue;
+    const path = decodePathLikeHref(href.replace(/^file:\/\//, ''));
+    if (!path || path.endsWith('/') || parseLineColumnSuffix(path)) continue;
+    anchor.dataset.downloadBound = '1';
+    const link = document.createElement('a');
+    link.className = 'als-download';
+    link.download = path.slice(path.lastIndexOf('/') + 1);
+    link.textContent = 'Download';
+    link.title = 'Download ' + path;
+    link.hidden = true;
+    anchor.after(link);
+
+    // Observe the original link, not the initially hidden download. Keep
+    // browser gestures synchronous: no RPC, popup or synthetic click on tap.
+    let visible = false;
+    let pending = false;
+    let refreshAt = 0;
+    let timer: number | undefined;
+    async function refresh(): Promise<void> {
+      if (!visible || pending || !anchor.isConnected) return;
+      const delay = refreshAt - Date.now();
+      if (delay > 0) {
+        timer = window.setTimeout(refresh, delay);
+        return;
+      }
+      pending = true;
+      try {
+        const url = await issue(path);
+        link.href = url;
+        link.hidden = false;
+        refreshAt = Date.now() + 8 * 60_000;
+      } catch {
+        // A directory, missing file or out-of-scope path stays an editor link.
+        link.removeAttribute('href');
+        link.hidden = true;
+        refreshAt = Date.now() + 60_000;
+      } finally {
+        pending = false;
+        if (visible && anchor.isConnected) timer = window.setTimeout(refresh, refreshAt - Date.now());
+      }
+    }
+    const observer = new IntersectionObserver(entries => {
+      visible = entries[entries.length - 1]?.isIntersecting === true;
+      window.clearTimeout(timer);
+      if (visible) void refresh();
+    });
+    observer.observe(anchor);
+  }
+}
+
 function bindMarkdownLinkRouting(container: HTMLElement | null | undefined): void {
   if (!container || container.dataset.markdownLinkRoutingBound === 'true') return;
   container.dataset.markdownLinkRoutingBound = 'true';
@@ -227,6 +281,7 @@ function bindMarkdownLinkRouting(container: HTMLElement | null | undefined): voi
     if (!(target instanceof Element)) return;
     const anchor = target.closest('a[href]');
     if (!(anchor instanceof HTMLAnchorElement) || !container.contains(anchor)) return;
+    if (anchor.matches('a.als-download[download]')) return;
     const rawHref = normalizeMarkdownHref(anchor.getAttribute('href'));
     if (!rawHref) return;
 
@@ -327,6 +382,9 @@ function normalizeFenceLanguage(lang: unknown): string {
 function renderHighlightedFenceHtml(source: unknown, lang: unknown): string {
   const normalizedSource = source == null ? '' : String(source);
   const requestedLang = normalizeFenceLanguage(lang);
+  if (requestedLang === 'mermaid') {
+    return `<pre><code class="language-mermaid">${escapeHtmlText(normalizedSource)}</code></pre>`;
+  }
   if (typeof hljs === 'undefined') {
     const languageClass = requestedLang ? ` language-${requestedLang}` : '';
     return `<pre><code class="hljs${languageClass}">${escapeHtmlText(normalizedSource)}</code></pre>`;

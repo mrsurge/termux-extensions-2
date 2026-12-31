@@ -25,6 +25,7 @@ export const CONVERSATIONS_RPC_METHODS = {
   approvalRespond: 'conversation.approval.respond',
   shellExec: 'conversation.shell.exec',
   shellOutputWindow: 'conversation.shell.output.window',
+  download: 'conversation.download',
 } as const;
 
 export type ConversationsRpcMethod =
@@ -406,6 +407,11 @@ export const CONVERSATIONS_RPC_METHOD_DESCRIPTORS: readonly RpcMethodDescriptor<
   },
   {
     name: CONVERSATIONS_RPC_METHODS.shellOutputWindow,
+    namespace: CONVERSATIONS_RPC_NAMESPACE,
+    status: CONVERSATIONS_RPC_IMPLEMENTATION_STATUS,
+  },
+  {
+    name: CONVERSATIONS_RPC_METHODS.download,
     namespace: CONVERSATIONS_RPC_NAMESPACE,
     status: CONVERSATIONS_RPC_IMPLEMENTATION_STATUS,
   },

@@ -1,6 +1,7 @@
 import './js/codex_agent/vendor_runtime.ts';
 import {
   createStreamingParser,
+  attachAssistantDownloads,
   renderEventMarkdownInto,
   highlightCode,
   renderMarkdownBlock,
@@ -749,7 +750,7 @@ document.addEventListener('DOMContentLoaded', () => {
     stripCitations: (text: string) => stripCitations(text) || '',
     maybeAutoScroll,
     onRowInserted: timelineVirtualizer.registerRow,
-    onMessageFinalized: timelineVirtualizer.registerFinalizedMessage,
+    onMessageFinalized: finalizeMessageCard,
     onIdle: () => refreshIdleProject(true),
   });
 
@@ -1503,7 +1504,7 @@ document.addEventListener('DOMContentLoaded', () => {
       maybeAutoScroll();
     },
     onMessageStreaming: (row) => timelineVirtualizer.markMessageStreaming(row, true),
-    onMessageFinalized: timelineVirtualizer.registerFinalizedMessage,
+    onMessageFinalized: finalizeMessageCard,
   });
 
   const {
@@ -1769,6 +1770,20 @@ document.addEventListener('DOMContentLoaded', () => {
 
   async function respondApproval(requestId: string, decision: AnyRecord) {
     return respondApprovalImpl(requestId, decision);
+  }
+
+  function finalizeMessageCard(row: HTMLElement, text: string): void {
+    if (row.dataset.messageRole === 'assistant' && row.querySelector('pre > code.language-mermaid')) {
+      void import('./js/codex_agent/mermaid_preview.ts').then(({ attachMermaidPreviews }) => attachMermaidPreviews(row));
+    }
+    attachAssistantDownloads(row, async path => {
+      const id = clientConversationId || conversationMeta?.conversation_id;
+      if (!id) throw new Error('No active conversation');
+      const token = await conversationsRpcClient.downloadToken(id, path);
+      if (id !== (clientConversationId || conversationMeta?.conversation_id)) throw new Error('Conversation changed');
+      return new URL('api/downloads/' + token, window.location.href).href;
+    });
+    timelineVirtualizer.registerFinalizedMessage(row, text);
   }
 
   const conversationsRpcClient = createConversationsRpcClient({

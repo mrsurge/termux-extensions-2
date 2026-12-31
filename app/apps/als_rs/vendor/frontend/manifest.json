@@ -23,20 +23,24 @@
       "sha256": "f3c7c0370e645063082d50ef820e0ab492b7f491d50b433c1f688ddb4f53c2dd"
     },
     "codex_agent.css": {
-      "bytes": 81126,
-      "sha256": "3589e435602913d4888928a4fbc8f0f410dd3ad29b961deaf82db9454b7e2a68"
+      "bytes": 81558,
+      "sha256": "276024b6cd6d65119b9dfa13341f1acbae9e945d1e0beeec1ecf9c75331c5320"
     },
     "codex_agent.ts": {
-      "bytes": 104165,
-      "sha256": "b52a73ce89fa490adb72b8fb6699e785a6f1ae2ffe257d11ad3783bc5b6fb237"
+      "bytes": 104971,
+      "sha256": "4216ea2031849eafc11b82e3ee99e4a62a6ab3d3c27445eeeade0b8909745d29"
     },
     "codexas-icon.svg": {
       "bytes": 378,
       "sha256": "c2e2f0a663f1db4ebecc728f55651fa8d55617769d0624809647761d0a14aa1c"
     },
     "dist/codex_agent.js": {
-      "bytes": 923730,
-      "sha256": "fc099f285184411d8a023c0a4941a92250c199ee8f80ce934aa9d3bee66e1356"
+      "bytes": 925623,
+      "sha256": "599768b37fa9d50ede12296205cd1e3a877a6254e2be6f4b3ee4e7000f55360d"
+    },
+    "dist/mermaid_preview.js": {
+      "bytes": 3603204,
+      "sha256": "70aaf0ff85912c9b23eda649cc0dff4317a7a2ed3e520a6063de975054fbd810"
     },
     "extensions/codex/ui/request_cards/codex_ext_request_card.js": {
       "bytes": 34644,
@@ -127,8 +131,16 @@
       "sha256": "43bfc5fb5e3f1e39e1065fe705d6a139a21cd1040e5d05133c9c9c7b6a65fb88"
     },
     "js/codex_agent/markdown.ts": {
-      "bytes": 19464,
-      "sha256": "e0ea41c60838ee9896452776c1207baf4605c8b912a25ef4ca3b561c38065bbb"
+      "bytes": 21846,
+      "sha256": "b47109cbe13c0ab15b8ebd659d56055c1981b8ada8230f3647cc06bcc44fb471"
+    },
+    "js/codex_agent/mermaid_preview.ts": {
+      "bytes": 5802,
+      "sha256": "8210e4319d00e9f25e7b2f3f3153db3dcb9d9ef229aa7b118fbf9fc6a1e3e4e8"
+    },
+    "js/codex_agent/mermaid_styles.d.ts": {
+      "bytes": 109,
+      "sha256": "906a5f5c247a5e0142e011af62fde6c3f75f563f35141f002fd474e567c31191"
     },
     "js/codex_agent/orchestrator/rpc_flow.ts": {
       "bytes": 1693,
@@ -171,12 +183,12 @@
       "sha256": "b794084fc2156b8e40d750c8cc5a44fe8c6536b8ade34af8b40e8066d9c85497"
     },
     "js/codex_agent/rpc/conversations/client.ts": {
-      "bytes": 36199,
-      "sha256": "c967aa63133dc05b2d2342e488b7bf2f469bc3e6099f00a53025914ca479bf08"
+      "bytes": 36750,
+      "sha256": "7a87a0802e2ee16c8f5f841af0c78e0799c682e18b2508a175c631ebdeac2dff"
     },
     "js/codex_agent/rpc/conversations/contract.ts": {
-      "bytes": 13167,
-      "sha256": "4e5e67f3792764be3da9842bb8b17564bac764bd6cc6f27d8ecfc2195c188c85"
+      "bytes": 13356,
+      "sha256": "255c5e9d473e36b28c6f0656130743ce3290df35ab32ed444f054b054d1a8228"
     },
     "js/codex_agent/rpc/namespaces.ts": {
       "bytes": 513,
@@ -639,7 +651,7 @@
     ]
   },
   "schema": 1,
-  "source_commit": "3137509384a96784788bc90de70aa72ed23a24c0",
+  "source_commit": "0938133c8277d8dc9de377281ebc83b106aa04b0",
   "source_files": {
     "app.js": {
       "bytes": 4021,
@@ -654,20 +666,24 @@
       "sha256": "f3c7c0370e645063082d50ef820e0ab492b7f491d50b433c1f688ddb4f53c2dd"
     },
     "codex_agent.css": {
-      "bytes": 81126,
-      "sha256": "3589e435602913d4888928a4fbc8f0f410dd3ad29b961deaf82db9454b7e2a68"
+      "bytes": 81558,
+      "sha256": "276024b6cd6d65119b9dfa13341f1acbae9e945d1e0beeec1ecf9c75331c5320"
     },
     "codex_agent.ts": {
-      "bytes": 104165,
-      "sha256": "b52a73ce89fa490adb72b8fb6699e785a6f1ae2ffe257d11ad3783bc5b6fb237"
+      "bytes": 104971,
+      "sha256": "4216ea2031849eafc11b82e3ee99e4a62a6ab3d3c27445eeeade0b8909745d29"
     },
     "codexas-icon.svg": {
       "bytes": 378,
       "sha256": "c2e2f0a663f1db4ebecc728f55651fa8d55617769d0624809647761d0a14aa1c"
     },
     "dist/codex_agent.js": {
-      "bytes": 923646,
-      "sha256": "8e2e8d350523ef021f649126e6dabb347fcc0486c2d732ad70baee55adc2fe48"
+      "bytes": 925539,
+      "sha256": "1f232c982f0c65accdaa52b19a1ffc6bb16b4343f130b92284e776e8d111087d"
+    },
+    "dist/mermaid_preview.js": {
+      "bytes": 3603204,
+      "sha256": "70aaf0ff85912c9b23eda649cc0dff4317a7a2ed3e520a6063de975054fbd810"
     },
     "extensions/codex/ui/request_cards/codex_ext_request_card.js": {
       "bytes": 34644,
@@ -758,8 +774,16 @@
       "sha256": "43bfc5fb5e3f1e39e1065fe705d6a139a21cd1040e5d05133c9c9c7b6a65fb88"
     },
     "js/codex_agent/markdown.ts": {
-      "bytes": 19464,
-      "sha256": "e0ea41c60838ee9896452776c1207baf4605c8b912a25ef4ca3b561c38065bbb"
+      "bytes": 21846,
+      "sha256": "b47109cbe13c0ab15b8ebd659d56055c1981b8ada8230f3647cc06bcc44fb471"
+    },
+    "js/codex_agent/mermaid_preview.ts": {
+      "bytes": 5802,
+      "sha256": "8210e4319d00e9f25e7b2f3f3153db3dcb9d9ef229aa7b118fbf9fc6a1e3e4e8"
+    },
+    "js/codex_agent/mermaid_styles.d.ts": {
+      "bytes": 109,
+      "sha256": "906a5f5c247a5e0142e011af62fde6c3f75f563f35141f002fd474e567c31191"
     },
     "js/codex_agent/orchestrator/rpc_flow.ts": {
       "bytes": 1693,
@@ -802,12 +826,12 @@
       "sha256": "b794084fc2156b8e40d750c8cc5a44fe8c6536b8ade34af8b40e8066d9c85497"
     },
     "js/codex_agent/rpc/conversations/client.ts": {
-      "bytes": 36199,
-      "sha256": "c967aa63133dc05b2d2342e488b7bf2f469bc3e6099f00a53025914ca479bf08"
+      "bytes": 36750,
+      "sha256": "7a87a0802e2ee16c8f5f841af0c78e0799c682e18b2508a175c631ebdeac2dff"
     },
     "js/codex_agent/rpc/conversations/contract.ts": {
-      "bytes": 13167,
-      "sha256": "4e5e67f3792764be3da9842bb8b17564bac764bd6cc6f27d8ecfc2195c188c85"
+      "bytes": 13356,
+      "sha256": "255c5e9d473e36b28c6f0656130743ce3290df35ab32ed444f054b054d1a8228"
     },
     "js/codex_agent/rpc/namespaces.ts": {
       "bytes": 513,
@@ -1248,7 +1272,7 @@
   },
   "source_repository": "https://github.com/mrsurge/agent_log_server",
   "source_static_path": "rust/crates/als-server/src/static",
-  "source_tree_sha256": "8c4924848f185a6645e496ed114453caa995ccdd57f9cb89091dd193d8463a9c",
-  "tree_sha256": "00dba538eda3948d3fed22436ef149057f701b5030defe28a34a3003d3318bbe",
+  "source_tree_sha256": "857d9cc9f3ae26033a7907188249188c93b9b2a792e0124e89e376e838e5293a",
+  "tree_sha256": "6696ef393d83d7be9160d525d45892ecb660d150bcd18363aba6ce4c8600bcad",
   "version": "0.2.140"
 }

@@ -531,6 +531,19 @@ async function fetchReplayChunkRpcAccumulated(
 export function createConversationsRpcClient(
   deps: ConversationsRpcClientDeps,
 ) {
+  async function downloadToken(conversationId: string, path: string): Promise<string> {
+    const result = asObject(await callRpcNamespace({
+      namespace: CONVERSATIONS_RPC_NAMESPACE,
+      method: CONVERSATIONS_RPC_METHODS.download,
+      params: { conversation_id: conversationId, path },
+      timeoutMs: 15000,
+      windowRef: getWindowRef(),
+    }));
+    if (typeof result?.token !== 'string' || !/^[a-f0-9]{64}$/.test(result.token)) {
+      throw new Error('Invalid download response');
+    }
+    return result.token;
+  }
   function fetchShellWindow(params: JsonObject): Promise<unknown> {
     return callRpcNamespace({ namespace: CONVERSATIONS_RPC_NAMESPACE,
       method: CONVERSATIONS_RPC_METHODS.shellOutputWindow, params, timeoutMs: 10000, windowRef: getWindowRef() });
@@ -1002,6 +1015,7 @@ export function createConversationsRpcClient(
 
   return {
     getConversation,
+    downloadToken,
     fetchShellWindow,
     listConversations,
     createConversation,
