@@ -1008,7 +1008,6 @@ export async function initExplorerUI(options: ExplorerUiInitOptions) {
   explorerDiffBaseController.bindGlobalCloseListener();
   explorerDiffBaseController.hydrateFromEditorState();
   updateDiffBaseButtons();
-  void initDiffBaseFromBackend();
 
   explorerGitFooterUtils.bindGitFooterActions();
   document.addEventListener(
@@ -1101,6 +1100,8 @@ export async function initExplorerUI(options: ExplorerUiInitOptions) {
 
   explorerRpcRuntime = createExplorerRpcRuntime(options);
   await explorerRpcRuntime.connect();
+  // connect installs the RPC client used by backend hydration.
+  void initDiffBaseFromBackend();
   installExplorerSearchBenchmarkApi({
     requestExplorer: (method, payload, timeoutMs) =>
       requestExplorerRpc(method, payload, timeoutMs),

@@ -79,6 +79,7 @@ interface VscodeGrammarIndexLike {
 }
 
 interface TextmateRuntimeDeps {
+  isEditorRpcConnected?(): boolean;
   onSnippetSyntaxChanged?(): void;
   getWindow(): WindowTextmateLike;
   fetchFn(input: RequestInfo | URL, init?: RequestInit): Promise<Response>;
@@ -852,7 +853,17 @@ export function acquireEditorTextmateRuntime(deps: TextmateRuntimeDeps): Textmat
       buildUiUrl: path => current().buildUiUrl(path),
       grammarResourceUrl: deps.grammarResourceUrl,
       normalizeLanguage: language => current().normalizeLanguage(language),
-      editorRpcCall: (method, params, options) => current().editorRpcCall(method, params, options),
+      // Editors share a catalog but finish their socket handshakes independently.
+      // Pick a live transport at dispatch time, including after reconnect or disposal.
+      // Never replay a request that has already been sent.
+      editorRpcCall: (method, params, options) => {
+        for (const owner of owners.values()) {
+          if (owner.isEditorRpcConnected?.() !== false) {
+            return owner.editorRpcCall(method, params, options);
+          }
+        }
+        return Promise.reject(new Error('editor rpc socket not connected'));
+      },
       onSnippetSyntaxChanged: () => { for (const owner of owners.values()) owner.onSnippetSyntaxChanged?.(); },
     }) };
     sharedTextmateServices.set(win, service);

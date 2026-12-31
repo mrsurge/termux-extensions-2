@@ -977,6 +977,7 @@ export function startWorkingEditorRuntime(options: WorkingEditorBootOptions): Wo
   });
 
   var textmateRuntime = acquireEditorTextmateRuntime({
+    isEditorRpcConnected: () => editorRpcTransport.isConnected(),
     onSnippetSyntaxChanged: function () {
       refreshSnippetSyntax();
     },
@@ -2606,12 +2607,40 @@ export function startWorkingEditorRuntime(options: WorkingEditorBootOptions): Wo
     });
   }
 
+  async function waitForStartupEditorSocket(): Promise<void> {
+    try {
+      await editorRpcTransport.waitUntilConnected();
+      return;
+    } catch (error) {
+      if (lifetime.isDisposed() || !(error instanceof Error) ||
+          !['editor rpc socket connect error', 'editor rpc socket disconnected',
+            'editor rpc connection timed out'].includes(error.message)) throw error;
+      // Socket.IO already owns reconnection. Give the same socket a short
+      // startup grace period without replaying any app or RPC operation.
+      for (let attempt = 0; attempt < 5; attempt++) {
+        await new Promise<void>((resolve, reject) => {
+          const timer = lifetime.setTimeout(() => {
+            removeCleanup();
+            resolve();
+          }, 1000);
+          const removeCleanup = lifetime.addCleanup(() => {
+            lifetime.clearTimeout(timer);
+            reject(error);
+          });
+        });
+        if (lifetime.isDisposed()) throw error;
+        if (editorRpcTransport.isConnected()) return;
+      }
+      throw error;
+    }
+  }
+
   async function connectEditorSocket(): Promise<void> {
     try {
       if (editorRpcSocket) {
         if (editorRpcSocket) editorRpcTransport.attachSocket(editorRpcSocket);
         if (wbaRpcSocket) editorWbaRpcTransport.attachSocket(wbaRpcSocket);
-        await editorRpcTransport.waitUntilConnected();
+        await waitForStartupEditorSocket();
         return;
       }
       if (!window.io) throw new Error("Socket.IO runtime is unavailable");
@@ -3023,7 +3052,7 @@ export function startWorkingEditorRuntime(options: WorkingEditorBootOptions): Wo
       // Socket construction is not connection readiness. Cold native clients
       // must finish their own authenticated editor handshake before any RPC-backed
       // theme, grammar, or document operation can run.
-      await editorRpcTransport.waitUntilConnected();
+      await waitForStartupEditorSocket();
     } catch (e) {
       console.warn("[Monaco] socket connect failed", e);
       throw e instanceof Error ? e : new Error(String(e));
