@@ -2580,6 +2580,20 @@
         <button id="fe-watcher-refresh-btn" class="fe-btn" style="font-size:12px;padding:2px 10px;" title="Refresh file tree (no active watcher)">↻ Refresh</button>
         <span style="font-size:11px;opacity:0.6;margin-left:6px;">No active watcher</span>
       </div>
+      <style>
+        #fe-file-tree .fe-virtual-rows {
+          position: relative; overflow: visible; overflow-anchor: none; margin: 7px 0 0; padding: 0;
+        }
+        #fe-file-tree .fe-virtual-rows > li.fe-tree-node {
+          position: absolute; inset-inline: 4px 2px; margin: 0;
+          box-sizing: border-box; grid-template-rows: 24px; align-content: start;
+        }
+        #fe-file-tree .fe-virtual-rows > li > ul.fe-virtual-rows {
+          /* Grid column 1 / -1 already excludes the folder's inline padding. */
+          position: absolute; top: 41px; left: 0; right: 0;
+          width: auto; margin: 0;
+        }
+      </style>
       <ul id="fe-file-tree" class="fe-tree" data-project=""></ul>
       <div id="fe-search-overlay" class="fe-search-overlay"></div>
       <div id="fe-extension-marketplace-overlay" class="fe-marketplace-overlay" aria-hidden="true"></div>

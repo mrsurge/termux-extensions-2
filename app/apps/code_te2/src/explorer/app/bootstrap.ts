@@ -367,7 +367,12 @@ const explorerTreeDecorationsController =
       treeElement = next;
     },
   });
+const virtualExplorer = new URLSearchParams(location.search).get('explorerVirtual') !== '0';
 const explorerTreeRenderer = createExplorerTreeRenderer({
+  virtualEnabled: virtualExplorer,
+  applyActiveFileMarker,
+  getOpenDirectories: () => openDirectories,
+  stickyEnabled: () => explorerChromeController.isStickyHeadersEnabled(),
   getTreeElement: () => treeElement,
   setTreeElement: (next) => {
     treeElement = next;
@@ -496,6 +501,7 @@ function checkAutoDisableSelectMode(collapsedRel: string): void {
 
 function markDirectoryOpen(rel: string, isOpen: boolean): void {
   explorerDirectoryStateHelpers.markDirectoryOpen(rel, isOpen);
+  explorerTreeRenderer.refreshVirtualTree();
 }
 
 function scheduleOpenDirsSync(): void {
@@ -565,6 +571,19 @@ async function expandToPath(rel: string): Promise<void> {
    * Walks through each path segment, expanding directories as needed.
    */
   if (!rel || rel === ".") return;
+  if (virtualExplorer) {
+    const chain = getExplorerDirectoryChain(rel);
+    let parent = '.';
+    for (const child of chain) {
+      if (parent !== '.') markDirectoryOpen(parent, true);
+      if (!explorerTreeRenderer.hasExpandedPath(child, openDirectories)) {
+        await _requestDirListAndWait(parent);
+      }
+      parent = child;
+    }
+    explorerTreeRenderer.revealVirtualPath(rel);
+    return;
+  }
   if (!treeElement) {
     treeElement = document.getElementById("fe-file-tree");
   }
@@ -605,6 +624,9 @@ async function expandToPath(rel: string): Promise<void> {
       } else if (!parentLi && currentRel === ".") {
         // Root should already be open, just wait a bit
         await _requestDirListAndWait(".");
+      } else if (parentLi && explorerTreeRenderer.hasExpandedPath(nextRel, openDirectories)) {
+        // The listing knows this path even if the current DOM projection is stale.
+        await _requestDirListAndWait(currentRel);
       }
 
       // Try again after parent expanded
@@ -687,6 +709,8 @@ async function expandToFile(fileRel: string): Promise<void> {
    * Expands the tree to reveal a file, expanding its parent directories.
    */
   if (!fileRel || fileRel === ".") return;
+  // A mounted folder does not imply its virtual children are mounted.
+  if (virtualExplorer) return expandToPath(fileRel);
   const parentRel = getParentRel(fileRel);
   await expandToPath(parentRel);
 }
@@ -841,6 +865,10 @@ const explorerNotificationHandler = createExplorerNotificationHandler({
   initDiffBaseFromBackend,
   renderExplorerTree,
   renderEntriesInto,
+  recordDecorations: explorerTreeRenderer.recordDecorations,
+  recordDirectoryListing: explorerTreeRenderer.recordDirectoryListing,
+  virtualEnabled: virtualExplorer,
+  refreshVirtualTree: explorerTreeRenderer.refreshVirtualTree,
   basename,
   notifyDirListComplete: _notifyDirListComplete,
   expandToFile,
@@ -980,7 +1008,6 @@ export async function initExplorerUI(options: ExplorerUiInitOptions) {
   explorerDiffBaseController.bindGlobalCloseListener();
   explorerDiffBaseController.hydrateFromEditorState();
   updateDiffBaseButtons();
-  void initDiffBaseFromBackend();
 
   explorerGitFooterUtils.bindGitFooterActions();
   document.addEventListener(
@@ -1073,6 +1100,8 @@ export async function initExplorerUI(options: ExplorerUiInitOptions) {
 
   explorerRpcRuntime = createExplorerRpcRuntime(options);
   await explorerRpcRuntime.connect();
+  // connect installs the RPC client used by backend hydration.
+  void initDiffBaseFromBackend();
   installExplorerSearchBenchmarkApi({
     requestExplorer: (method, payload, timeoutMs) =>
       requestExplorerRpc(method, payload, timeoutMs),

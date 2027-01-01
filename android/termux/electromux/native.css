@@ -1,4 +1,7 @@
 /* Electromux native presenter lengths are logical Android dp, spelled px. */
+menu-panel.context { -electromux-menu-zoom: 145ms; }
+floating-window { -electromux-window-motion-scale: 1.15; }
+
 message-box, browser-select-panel, file-picker, menu-panel { border-radius: 28px; }
 file-picker-filter-panel, file-picker-path, file-picker-filename,
 file-picker-filter, menu-item, file-picker-row, file-picker-filter-row,

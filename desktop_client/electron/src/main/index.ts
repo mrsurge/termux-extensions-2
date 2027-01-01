@@ -361,14 +361,17 @@ function sendToShell(channel: string, ...args: unknown[]): void {
 }
 
 function sendNavigation(contents: WebContents, owner = mainWindow): void {
-  if (contents.isDestroyed()) return;
+  if (contents.isDestroyed() || !owner || owner.isDestroyed()) return;
+  if (owner === mainWindow && contents !== appView?.webContents) return;
   const navigation: AppNavigation = {
     url: contents.getURL(),
     title: contents.getTitle(),
     canGoBack: contents.navigationHistory.canGoBack(),
     canGoForward: contents.navigationHistory.canGoForward(),
   };
-  if (owner && !owner.isDestroyed()) owner.webContents.send("te2-desktop:app-navigation", navigation);
+  const title = navigation.title || "TE2 Desktop";
+  if (owner.getTitle() !== title) owner.setTitle(title);
+  owner.webContents.send("te2-desktop:app-navigation", navigation);
 }
 
 function appViewBounds(): Electron.Rectangle {

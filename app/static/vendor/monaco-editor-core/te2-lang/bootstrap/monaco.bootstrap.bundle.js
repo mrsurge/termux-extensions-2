@@ -49668,7 +49668,6 @@ var init_overlayWidgets2 = __esm({
         this._horizontalScrollbarHeight = layoutInfo.horizontalScrollbarHeight;
         this._editorHeight = layoutInfo.height;
         this._editorWidth = layoutInfo.width;
-        this._viewDomNodeRect = { top: 0, left: 0, width: 0, height: 0 };
         this._domNode = createFastDomNode(document.createElement("div"));
         PartFingerprints.write(
           this._domNode,
@@ -49769,7 +49768,7 @@ var init_overlayWidgets2 = __esm({
         }
         this._context.viewLayout.setOverlayWidgetsMinWidth(maxMinWidth);
       }
-      _renderWidget(widgetData, stackCoordinates) {
+      _renderWidget(widgetData, stackCoordinates, hasNextCenter) {
         const domNode = widgetData.domNode;
         if (widgetData.preference === null) {
           domNode.setTop("");
@@ -49796,10 +49795,12 @@ var init_overlayWidgets2 = __esm({
               2
               /* OverlayWidgetPositionPreference.TOP_CENTER */
             ]);
-            stackCoordinates[
-              2
-              /* OverlayWidgetPositionPreference.TOP_CENTER */
-            ] += domNode.domNode.clientHeight;
+            if (hasNextCenter) {
+              stackCoordinates[
+                2
+                /* OverlayWidgetPositionPreference.TOP_CENTER */
+              ] += domNode.domNode.clientHeight;
+            }
           } else {
             domNode.setTop(0);
           }
@@ -49810,7 +49811,7 @@ var init_overlayWidgets2 = __esm({
             /* EditorOption.fixedOverflowWidgets */
           );
           if (fixedOverflowWidgets && this._widgetCanOverflow(widgetData.widget)) {
-            const editorBoundingBox = this._viewDomNodeRect;
+            const editorBoundingBox = this._viewDomNodeRect ??= getDomNodePagePosition(this._viewDomNode.domNode);
             domNode.setTop(top + editorBoundingBox.top);
             domNode.setLeft(left + editorBoundingBox.left);
             domNode.setPosition("fixed");
@@ -49822,16 +49823,35 @@ var init_overlayWidgets2 = __esm({
         }
       }
       prepareRender(ctx) {
-        this._viewDomNodeRect = getDomNodePagePosition(this._viewDomNode.domNode);
+        this._viewDomNodeRect = void 0;
+        if (this._context.configuration.options.get(
+          51
+          /* EditorOption.fixedOverflowWidgets */
+        )) {
+          for (const id of Object.keys(this._widgets)) {
+            const { preference, widget } = this._widgets[id];
+            if (preference !== null && typeof preference === "object" && this._widgetCanOverflow(widget)) {
+              this._viewDomNodeRect = getDomNodePagePosition(this._viewDomNode.domNode);
+              break;
+            }
+          }
+        }
       }
       render(ctx) {
         this._domNode.setWidth(this._editorWidth);
         const keys = Object.keys(this._widgets);
         const stackCoordinates = Array.from({ length: 2 + 1 }, () => 0);
         keys.sort((a, b) => (this._widgets[a].stack || 0) - (this._widgets[b].stack || 0));
+        let lastCenter = -1;
+        for (let i2 = keys.length - 1; i2 >= 0; i2--) {
+          const data = this._widgets[keys[i2]];
+          if (data.preference === 2 && data.stack !== void 0) {
+            lastCenter = i2;
+            break;
+          }
+        }
         for (let i2 = 0, len = keys.length; i2 < len; i2++) {
-          const widgetId = keys[i2];
-          this._renderWidget(this._widgets[widgetId], stackCoordinates);
+          this._renderWidget(this._widgets[keys[i2]], stackCoordinates, i2 < lastCenter);
         }
       }
     };

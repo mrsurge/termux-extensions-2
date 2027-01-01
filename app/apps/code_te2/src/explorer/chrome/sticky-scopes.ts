@@ -57,6 +57,12 @@ export function constrainStickyScopeChain<T>(
   ];
 }
 
+export function stickyRevealInset(viewportHeight: number, rowHeight: number, depth: number): number {
+  const slots = computeStickyScopeSlotLimit(viewportHeight, rowHeight, depth);
+  return slots ? Math.min(Math.max(0, viewportHeight - rowHeight),
+    PADDING_TOP + slots * rowHeight + BOTTOM_SHADOW_PAD_PX) : 0;
+}
+
 export interface ExplorerStickyScopesDeps {
   treeElement: HTMLElement;
   drawerBodyEl: HTMLElement;

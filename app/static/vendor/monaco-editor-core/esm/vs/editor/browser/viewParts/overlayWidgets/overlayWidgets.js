@@ -23,7 +23,6 @@ export class ViewOverlayWidgets extends ViewPart {
         this._horizontalScrollbarHeight = layoutInfo.horizontalScrollbarHeight;
         this._editorHeight = layoutInfo.height;
         this._editorWidth = layoutInfo.width;
-        this._viewDomNodeRect = { top: 0, left: 0, width: 0, height: 0 };
         this._domNode = createFastDomNode(document.createElement('div'));
         PartFingerprints.write(this._domNode, 4 /* PartFingerprint.OverlayWidgets */);
         this._domNode.setClassName('overlayWidgets');
@@ -112,7 +111,7 @@ export class ViewOverlayWidgets extends ViewPart {
         }
         this._context.viewLayout.setOverlayWidgetsMinWidth(maxMinWidth);
     }
-    _renderWidget(widgetData, stackCoordinates) {
+    _renderWidget(widgetData, stackCoordinates, hasNextCenter) {
         const domNode = widgetData.domNode;
         if (widgetData.preference === null) {
             domNode.setTop('');
@@ -139,7 +138,11 @@ export class ViewOverlayWidgets extends ViewPart {
             domNode.domNode.style.right = '50%';
             if (widgetData.stack !== undefined) {
                 domNode.setTop(stackCoordinates[2 /* OverlayWidgetPositionPreference.TOP_CENTER */]);
-                stackCoordinates[2 /* OverlayWidgetPositionPreference.TOP_CENTER */] += domNode.domNode.clientHeight;
+                // Only a following stacked widget consumes this height. Reading
+                // it after changing the overlay width forces synchronous layout.
+                if (hasNextCenter) {
+                    stackCoordinates[2 /* OverlayWidgetPositionPreference.TOP_CENTER */] += domNode.domNode.clientHeight;
+                }
             }
             else {
                 domNode.setTop(0);
@@ -150,7 +153,8 @@ export class ViewOverlayWidgets extends ViewPart {
             const fixedOverflowWidgets = this._context.configuration.options.get(51 /* EditorOption.fixedOverflowWidgets */);
             if (fixedOverflowWidgets && this._widgetCanOverflow(widgetData.widget)) {
                 // top, left are computed relative to the editor and we need them relative to the page
-                const editorBoundingBox = this._viewDomNodeRect;
+                // A widget can be added between prepareRender and render.
+                const editorBoundingBox = this._viewDomNodeRect ??= dom.getDomNodePagePosition(this._viewDomNode.domNode);
                 domNode.setTop(top + editorBoundingBox.top);
                 domNode.setLeft(left + editorBoundingBox.left);
                 domNode.setPosition('fixed');
@@ -163,16 +167,33 @@ export class ViewOverlayWidgets extends ViewPart {
         }
     }
     prepareRender(ctx) {
-        this._viewDomNodeRect = dom.getDomNodePagePosition(this._viewDomNode.domNode);
+        // Only fixed overflow widgets with explicit coordinates need a page origin.
+        this._viewDomNodeRect = undefined;
+        if (this._context.configuration.options.get(51 /* EditorOption.fixedOverflowWidgets */)) {
+            for (const id of Object.keys(this._widgets)) {
+                const { preference, widget } = this._widgets[id];
+                if (preference !== null && typeof preference === 'object' && this._widgetCanOverflow(widget)) {
+                    this._viewDomNodeRect = dom.getDomNodePagePosition(this._viewDomNode.domNode);
+                    break;
+                }
+            }
+        }
     }
     render(ctx) {
         this._domNode.setWidth(this._editorWidth);
         const keys = Object.keys(this._widgets);
         const stackCoordinates = Array.from({ length: 2 /* OverlayWidgetPositionPreference.TOP_CENTER */ + 1 }, () => 0);
         keys.sort((a, b) => (this._widgets[a].stack || 0) - (this._widgets[b].stack || 0));
+        let lastCenter = -1;
+        for (let i = keys.length - 1; i >= 0; i--) {
+            const data = this._widgets[keys[i]];
+            if (data.preference === 2 /* OverlayWidgetPositionPreference.TOP_CENTER */ && data.stack !== undefined) {
+                lastCenter = i;
+                break;
+            }
+        }
         for (let i = 0, len = keys.length; i < len; i++) {
-            const widgetId = keys[i];
-            this._renderWidget(this._widgets[widgetId], stackCoordinates);
+            this._renderWidget(this._widgets[keys[i]], stackCoordinates, i < lastCenter);
         }
     }
 }
