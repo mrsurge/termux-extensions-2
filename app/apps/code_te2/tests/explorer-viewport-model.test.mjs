@@ -1,6 +1,20 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { ExplorerViewportModel, ViewportDecorations } from '../src/explorer/tree/viewport-model.ts';
+import { ExplorerViewportModel, ViewportDecorations, revealScrollTop } from '../src/explorer/tree/viewport-model.ts';
+import { stickyRevealInset } from '../src/explorer/chrome/sticky-scopes.ts';
+
+test('reveal moves a row hidden by sticky headers but leaves a visible row in place', () => {
+  const height = 420;
+  const pitch = 42;
+  const inset = stickyRevealInset(height, pitch, 10);
+  assert.ok(inset > pitch);
+  assert.equal(stickyRevealInset(height, pitch, 0), 0);
+  assert.equal(revealScrollTop(1042, pitch, 1000, height, 0), 1000);
+  const target = revealScrollTop(1042, pitch, 1000, height, inset);
+  assert.ok(1042 >= target + inset);
+  assert.ok(1042 + pitch <= target + height);
+  assert.equal(revealScrollTop(1200, pitch, 1000, height, inset), 1000);
+});
 
 const dir = path => ({ path, directory: true });
 const file = path => ({ path, directory: false });

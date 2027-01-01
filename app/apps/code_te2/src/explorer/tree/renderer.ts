@@ -1,7 +1,8 @@
 import { isUnknownArray } from '../../rpc/value-types.ts';
 import type { ExplorerTreeEntry } from './types.ts';
 import { renderExplorerTreeLabel } from './label.ts';
-import { ExplorerViewportModel, ViewportDecorations } from './viewport-model.ts';
+import { ExplorerViewportModel, ViewportDecorations, revealScrollTop } from './viewport-model.ts';
+import { stickyRevealInset } from '../chrome/sticky-scopes.ts';
 import { getExplorerNormalTreeList } from './view-utils.ts';
 
 interface ExplorerTreeRendererDeps {
@@ -164,6 +165,7 @@ export function createExplorerTreeRenderer(deps: ExplorerTreeRendererDeps) {
   let modelProject: string | null = null;
   const rowHeight = 42;
   let boundTree: HTMLElement | null = null;
+  let resizeObserver: ResizeObserver | undefined;
   let frame = 0;
   let mounted: { projection: ReturnType<ExplorerViewportModel<ModelEntry>["project"]>; start: number; end: number } | null = null;
   let dirtyWindow = true;
@@ -288,10 +290,11 @@ export function createExplorerTreeRenderer(deps: ExplorerTreeRendererDeps) {
     if (!tree || index === undefined) return;
     // Commit any newly expanded extent before the scroll offset is clamped.
     renderVirtualWindow();
-    const top = current.rowTop(current.project()[index], rowHeight) - rowHeight;
-    if (top < tree.scrollTop || top + rowHeight > tree.scrollTop + tree.clientHeight) {
-      tree.scrollTop = Math.max(0, top - (tree.clientHeight - rowHeight) / 2);
-    }
+    const row = current.project()[index];
+    const top = Math.max(0, current.rowTop(row, rowHeight) - rowHeight);
+    const inset = deps.stickyEnabled?.() ? stickyRevealInset(tree.clientHeight, rowHeight, row.depth) : 0;
+    const next = revealScrollTop(top, rowHeight, tree.scrollTop, tree.clientHeight, inset);
+    if (next !== tree.scrollTop) tree.scrollTop = next;
     renderVirtualWindow();
   }
   function applyAggregatedDecorations(): void {
@@ -357,9 +360,11 @@ export function createExplorerTreeRenderer(deps: ExplorerTreeRendererDeps) {
     if (deps.virtualEnabled) {
       if (boundTree !== treeElement) {
         boundTree?.removeEventListener('scroll', queueVirtualRender);
+        resizeObserver?.disconnect();
         boundTree = treeElement;
         boundTree.addEventListener('scroll', queueVirtualRender, { passive: true });
-        new ResizeObserver(queueVirtualRender).observe(boundTree);
+        resizeObserver ??= new ResizeObserver(queueVirtualRender);
+        resizeObserver.observe(boundTree);
       }
       refreshVirtualTree();
     }

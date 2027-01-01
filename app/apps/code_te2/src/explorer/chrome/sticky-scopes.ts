@@ -57,6 +57,12 @@ export function constrainStickyScopeChain<T>(
   ];
 }
 
+export function stickyRevealInset(viewportHeight: number, rowHeight: number, depth: number): number {
+  const slots = computeStickyScopeSlotLimit(viewportHeight, rowHeight, depth);
+  return slots ? Math.min(Math.max(0, viewportHeight - rowHeight),
+    PADDING_TOP + slots * rowHeight + BOTTOM_SHADOW_PAD_PX) : 0;
+}
+
 export interface ExplorerStickyScopesDeps {
   treeElement: HTMLElement;
   drawerBodyEl: HTMLElement;
@@ -221,7 +227,15 @@ export function createExplorerStickyScopes({
   const CAPTURE_Y_ADJUST_PX = -12;
   // Small hysteresis to prevent rapid "scope-flapping" during push transitions.
   const KEY_STABILITY_FRAMES = 2;
+  // Only a pure resize may reuse a settled stack. Scroll, projection,
+  // mutations and stability resamples take precedence even in the same RAF.
+  let settled: { width: number; top: number; left: number; scroll: number;
+    chainLength: number; measurements: ReturnType<typeof measureScopes> } | null = null;
   function scheduleUpdate(): void {
+    settled = null;
+    scheduleResize();
+  }
+  function scheduleResize(): void {
     if (disposed) return;
     if (rafId) return;
     rafId = requestAnimationFrame(() => {
@@ -230,7 +244,9 @@ export function createExplorerStickyScopes({
     });
   }
 
+  let sampleRow: HTMLLIElement | null = null;
   function computeRowStep(): number {
+    sampleRow = null;
     // Prefer a visible "leaf" row (no child <ul>) so a hidden normal tree
     // cannot collapse sticky scopes while the search projection is active.
     const candidates = treeElement.querySelectorAll<HTMLLIElement>(
@@ -240,14 +256,20 @@ export function createExplorerStickyScopes({
       const childUl = li.querySelector<HTMLUListElement>(':scope > ul.fe-tree');
       if (childUl) continue;
       const rect = li.getBoundingClientRect();
-      if (isElementVisibleRect(rect)) return rect.height;
+      if (isElementVisibleRect(rect)) {
+        sampleRow = li;
+        return rect.height;
+      }
     }
 
     for (const file of treeElement.querySelectorAll<HTMLLIElement>(
       'li.fe-tree-node[data-kind="file"]',
     )) {
       const rect = file.getBoundingClientRect();
-      if (isElementVisibleRect(rect)) return rect.height;
+      if (isElementVisibleRect(rect)) {
+        sampleRow = file;
+        return rect.height;
+      }
     }
 
     // Search has a short loading/empty phase with no visible result row. Keep
@@ -863,8 +885,31 @@ export function createExplorerStickyScopes({
     // Hide when drawer is closed / not measurable.
     const treeRect = treeElement.getBoundingClientRect();
     if (!isElementVisibleRect(treeRect)) {
+      settled = null;
       container!.style.display = 'none';
       return;
+    }
+
+    const scroll = treeElement.scrollTop;
+    const prev = settled;
+    settled = null;
+    if (prev && prev.width === treeRect.width && prev.top === treeRect.top &&
+        prev.left === treeRect.left && prev.scroll === scroll &&
+        sampleRow?.getBoundingClientRect().height === rowStepPx &&
+        computeStickyScopeSlotLimit(treeRect.height, rowStepPx, prev.chainLength) === stickySourceGroups.length) {
+      // Height can clamp scrollTop or change a scope's push-up boundary.
+      // Check the live rectangles before skipping the hit tests and slot writes.
+      const current = measureScopes(stickySourceGroups);
+      if (current.every(({ bodyRect, srcRect, color, image }, i) => {
+        const old = prev.measurements[i];
+        return old.bodyRect.top === bodyRect.top && old.bodyRect.left === bodyRect.left &&
+          old.srcRect.left === srcRect.left && old.srcRect.width === srcRect.width &&
+          old.srcRect.top === srcRect.top && old.srcRect.bottom === srcRect.bottom &&
+          old.color === color && old.image === image;
+      })) {
+        settled = prev;
+        return;
+      }
     }
 
     container!.style.display = 'block';
@@ -963,6 +1008,10 @@ export function createExplorerStickyScopes({
     });
 
     applyPushTransforms(measurements);
+    if (!needsStabilityResample) {
+      settled = { width: treeRect.width, top: treeRect.top, left: treeRect.left,
+        scroll, chainLength: chain.length, measurements };
+    }
 
     // If we held the old chain for stability, ensure we sample again on the next
     // animation frame so the overlay can converge without requiring user scroll.
@@ -992,7 +1041,7 @@ export function createExplorerStickyScopes({
   });
   const resizeObserver =
     typeof ResizeObserver === 'function'
-      ? new ResizeObserver(scheduleUpdate)
+      ? new ResizeObserver(scheduleResize)
       : null;
   resizeObserver?.observe(treeElement);
 
@@ -1027,7 +1076,7 @@ export function createExplorerStickyScopes({
   }
 
   treeElement.addEventListener('scroll', onScroll, { passive: true });
-  window.addEventListener('resize', scheduleUpdate);
+  window.addEventListener('resize', scheduleResize);
   scheduleUpdate();
 
   return {
@@ -1039,7 +1088,7 @@ export function createExplorerStickyScopes({
       visibilityObserver?.disconnect();
       drawer?.removeEventListener('transitionend', onDrawerTransitionEnd);
       treeElement.removeEventListener('scroll', onScroll);
-      window.removeEventListener('resize', scheduleUpdate);
+      window.removeEventListener('resize', scheduleResize);
       if (rafId) {
         cancelAnimationFrame(rafId);
         rafId = null;

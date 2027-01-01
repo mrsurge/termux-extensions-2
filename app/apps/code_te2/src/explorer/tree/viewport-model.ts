@@ -3,6 +3,16 @@ export interface ViewportEntry {
   readonly directory: boolean;
 }
 
+export function revealScrollTop(
+  rowTop: number, rowHeight: number, scrollTop: number, viewportHeight: number, stickyInset: number,
+): number {
+  if (rowTop >= scrollTop + stickyInset && rowTop + rowHeight <= scrollTop + viewportHeight) {
+    return scrollTop;
+  }
+  const visibleSpace = Math.max(0, viewportHeight - stickyInset - rowHeight);
+  return Math.max(0, rowTop - stickyInset - visibleSpace / 2);
+}
+
 export interface ViewportRow<T extends ViewportEntry> {
   readonly entry: T;
   readonly parent: ViewportRow<T> | null;

@@ -217,6 +217,21 @@ test('sticky scopes recover after offscreen rendering and drawer reveal, with li
     assert.deepEqual(scopes(), ['.', 'src']);
     assert.equal(tree.scrollTop, 300);
 
+    // Pure height changes reuse a settled stack, but clamping scrollTop
+    // without delivering a scroll event must force a fresh focus lookup.
+    let hits = 0;
+    document.elementsFromPoint = () => { hits++; return visible ? [file] : []; };
+    tree.getBoundingClientRect = () => rect(0, 580);
+    win.dispatchEvent(new win.Event('resize'));
+    await settle();
+    assert.equal(hits, 0);
+    assert.deepEqual(scopes(), ['.', 'src']);
+    tree.scrollTop = 280;
+    win.dispatchEvent(new win.Event('resize'));
+    await settle();
+    assert.ok(hits > 0);
+    tree.scrollTop = 300;
+
     // Rendering while hidden can replace the chain; reveal without animation
     // (reduced motion / desktop) must repair it too, without a scroll event.
     visible = false;
